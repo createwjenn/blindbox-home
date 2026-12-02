@@ -106,6 +106,25 @@ class StationApproachTest {
         }
     }
 
+    @Test fun shopCentersOnArrivalEvenAfterTheWearerLooksSidewaysDuringTravel() {
+        val m = RoomMotion()
+        val view = requireNotNull(shortcutView("shop", DecorPose(CornerShop.at,CornerShop.yaw)))
+        var at = FloorPoint(doorwayView.x,doorwayView.z)
+        m.observe(at,0f)
+        assertTrue(m.walkTo(view.x,view.z,view.heading,CornerShop.at))
+        assertEquals(0f,m.steerTowardStation(10f,.02f,10f),0f)
+        repeat(120) { at=m.follow(at,.16f); m.observe(at,45f) }
+        assertNull(m.goal)
+        var viewHeading = 45f
+        repeat(200) { viewHeading -= m.steerTowardStation(45f,.02f,viewHeading) }
+        assertTrue(m.framingTurnComplete)
+        val (dx,dz) = rotY(0f,-1f,viewHeading)
+        val distance = hypot(CornerShop.at.x-at.x,CornerShop.at.z-at.z)
+        assertEquals((CornerShop.at.x-at.x)/distance,dx,.012f)
+        assertEquals((CornerShop.at.z-at.z)/distance,dz,.012f)
+        assertEquals(0f,m.steerTowardStation(80f,.02f,viewHeading+35f),0f)
+    }
+
     @Test fun turningYourHeadDuringAnApproachReleasesStationFacingButKeepsWalking() {
         val motion = RoomMotion()
         motion.observe(FloorPoint(doorwayView.x, doorwayView.z), -15f)

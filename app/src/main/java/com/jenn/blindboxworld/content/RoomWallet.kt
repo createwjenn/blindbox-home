@@ -2,6 +2,8 @@ package com.jenn.blindboxworld.content
 
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.Animatable
@@ -89,5 +91,17 @@ internal fun RoomWallet(coins: Int, payout: WalletPayout?, showShop: Boolean,
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun BankBalance(coins: Int, inspect: () -> Unit) {
+    Row(Modifier.clickable(onClick = inspect)
+        .semantics(mergeDescendants = true) { contentDescription = "Piggy bank, $coins coins" }
+        .background(Color(0xB32A2322), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+        .padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Image(painterResource(R.drawable.shop_coin), null, Modifier.size(34.dp))
+        Text(coins.toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 28.sp)
     }
 }

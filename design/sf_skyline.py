@@ -46,91 +46,44 @@ def beam(name,a,b,r,mat,sides=6):
     return mesh(name,verts,faces,mat)
 
 def facade_texture(index):
-    from skyline_textures import facade_image
-    return facade_image('day',index)
+    rng=random.Random(230+index);im=Image.new('RGB',(256,512),(72+index*9,92+index*8,105+index*6));d=ImageDraw.Draw(im)
+    for y in range(0,512,16):
+        for x in range(0,256,16):
+            c=rng.choice([(112,147,164),(151,174,183),(83,118,140),(192,196,182)])
+            d.rectangle((x+2,y+2,x+13,y+13),fill=c)
+    return im
 
 from skyline_textures import water_image
 
 def build_skyline():
     rng=random.Random(91)
     facade=[textured('City facade '+str(i),facade_texture(i)) for i in range(4)]
-    roof=material('SF rooftop','59646D',.45);steel=material('SF bridge steel','718490',.45);cable=material('SF bridge cables','B4C6CC',.75)
+    roof=material('SF rooftop','81929B');steel=material('SF bridge steel','9CAEB9',.6);cable=material('SF bridge cables','B4C6CC',.75)
     road=material('SF roadway','485661',.4);lamps=material('SF bridge lights','FFE4A3',1)
     land=material('SF island','526E69',.6);shore=material('SF shoreline','798A84');crown=material('SF crown','BACBD0',.8)
     water=textured('SF bay water',water_image(),.85)
-    mesh('San Francisco Bay',[(-105,-105,-12),(105,-105,-12),(105,105,-12),(-105,105,-12)],[(0,1,2,3)],water,[[(0,0),(4,0),(4,4),(0,4)]])
+    mesh('San Francisco Bay',[(-85,-65,-12),(85,-65,-12),(85,85,-12),(-85,85,-12)],[(0,1,2,3)],water,[[(0,0),(4,0),(4,4),(0,4)]])
     # Large inward-facing sky enclosure: no system-home gaps when looking through either window.
     gradient=np.zeros((512,16,3),np.uint8)
     for i in range(512):gradient[i,:,:]=np.array((81,138,199))*(1-i/511)+np.array((225,235,233))*i/511
     sky=textured('Evening sky',Image.fromarray(gradient),1)
     for i in range(32):
         a,b=i*math.tau/32,(i+1)*math.tau/32
-        mesh('Horizon sky',[(160*math.cos(a),160*math.sin(a),-20),(160*math.cos(b),160*math.sin(b),-20),(160*math.cos(b),160*math.sin(b),140),(160*math.cos(a),160*math.sin(a),140)],[(0,1,2,3)],sky,[[(i/32,0),((i+1)/32,0),((i+1)/32,1),(i/32,1)]])
-    mesh('Sky cap',[(-170,-170,139),(170,-170,139),(170,170,139),(-170,170,139)],[(3,2,1,0)],sky,[[(0,1),(1,1),(1,1),(0,1)]])
-    # Continuous rolling East Bay ridgeline, with layered coastal silhouettes.
-    for layer in range(3):
-        verts=[]
-        for i in range(65):
-            x=-100+i*3.15
-            top=-10+layer*.6+1.7*math.sin(i*.24+layer)+.55*math.sin(i*.63)
-            verts.extend([(x,72+layer*7,-14),(x,72+layer*7,top)])
-        mesh('East Bay ridgeline',verts,[(i*2,i*2+1,i*2+3,i*2+2) for i in range(64)],land)
-    # Rounded Yerba Buena island at the end of the bridge, rather than a pyramidal wedge.
-    verts=[]
-    for j in range(13):
-        for i in range(25):
-            x=-58+i; y=49+j
-            z=-12+3.2*math.exp(-((x+46)/7.8)**2-((y-55)/4.4)**2)
-            verts.append((x,y,z))
-    mesh('Yerba Buena Island',verts,[(j*25+i,j*25+i+1,(j+1)*25+i+1,(j+1)*25+i) for j in range(12) for i in range(24)],land)
-    asphalt=material('SF city streets','3D4549',.5)
-    pavement=material('SF city blocks','ABAAA1',.55)
-    masonry=[textured('City facade '+str(i),facade_texture(i)) for i in range(4,8)]
-    facade.extend(masonry)
-    parks=material('SF parks','3D5547',.5)
-    equipment=material('SF rooftop equipment','515B61',.5)
-    box('San Francisco peninsula',-49,-32,-12.2,88,96,.5,asphalt)
-    # Dense, varied, street-aligned blocks fill the foreground and skyline. Keep only
-    # the actual bay water open. Tower envelopes stay clear so landmarks remain legible.
-    landmarks=[(-24,-3,3.4),(-32,12,3.4)]
-    count=0
-    for ix,x in enumerate(range(-88,-7,6)):
-        for iy,y in enumerate(range(-74,15,7)):
-            box('Sidewalk block',x,y,-11.88,5.15,6.05,.16,pavement)
-            for k in range(3):
-                bx=x+(-1.3 if k!=1 else 1.3);by=y+(-1.55 if k<2 else 1.5)
-                w=2.15 if k<2 else 4.65;d=2.55
-                if any(abs(bx-lx)<lr+w/2 and abs(by-ly)<lr+d/2 for lx,ly,lr in landmarks):continue
-                distance=math.hypot(bx+24,by+3)
-                height=rng.uniform(3.0,8.5) if distance>35 else rng.uniform(6,16)
-                if bx>-20:height=rng.uniform(3.5,8.5)
-                if rng.random()<.13 and bx<-24:height+=rng.uniform(2,5)
-                # Keep the pyramid's full upper silhouette visible from the window bank.
-                if bx>-33 and abs(math.atan2(by, -bx-3.5)-math.atan2(12,28.5))<.17:
-                    height=min(height,8.5)
-                z=-11.8+height; mat=rng.choice(facade)
-                box('District building',bx,by,-11.8+height/2,w,d,height,mat)
-                box('Roof parapet',bx,by,z+.035,w+.10,d+.10,.12,roof)
-                if height>10:
-                    box('Setback penthouse',bx,by,z+.36,w*.65,d*.65,.65,mat)
-                    box('Penthouse roof',bx,by,z+.71,w*.69,d*.69,.08,roof)
-                for unit in range(2):
-                    box('Rooftop HVAC',bx+(unit-.5)*.6,by-.3,z+.21,.40,.56,.28,equipment)
-                count+=1
-            # Pocket parks and repeated trees give streets a human scale.
-            if (ix+iy)%4==0:
-                box('Pocket garden',x+2.2,y+2.5,-11.74,.75,.8,.08,parks)
-                for dx in [-.18,.18]:
-                    beam('Street tree trunk',(x+2.2+dx,y+2.5,-11.7),(x+2.2+dx,y+2.5,-10.9),.045,equipment)
-                    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=.37,location=(x+2.2+dx,y+2.5,-10.8))
-                    tree=bpy.context.object;tree.name='SF Street canopy';tree.data.materials.append(parks)
-    # Embarcadero aprons, long low warehouses, and wharves meet the bay continuously.
-    box('Embarcadero seawall',-46,16,-11.9,87,2.1,.55,shore)
-    for x in range(-80,-8,7):
-        box('Wharf apron',x,19,-11.75,3.8,6,.3,shore)
-        box('Pier warehouse',x,19,-10.9,2.8,4.9,1.4,facade[5])
-        box('Pier roof',x,19,-10.15,3,5.2,.1,roof)
-    print('Dense SF district buildings:',count,flush=True)
+        mesh('Horizon sky',[(96*math.cos(a),96*math.sin(a),-20),(96*math.cos(b),96*math.sin(b),-20),(96*math.cos(b),96*math.sin(b),65),(96*math.cos(a),96*math.sin(a),65)],[(0,1,2,3)],sky,[[(i/32,0),((i+1)/32,0),((i+1)/32,1),(i/32,1)]])
+    mesh('Sky cap',[(-100,-100,64),(100,-100,64),(100,100,64),(-100,100,64)],[(3,2,1,0)],sky,[[(0,1),(1,1),(1,1),(0,1)]])
+    # Distant Oakland / East Bay ridge and Yerba Buena Island beyond the western bridge spans.
+    for x,y,sx,sy,h in [(-46,64,12,7,3.2),(30,66,23,11,4.8),(-16,73,27,8,4)]:
+        verts=[(x,y,-12+h)]+[(x+sx*math.cos(t*math.tau/24),y+sy*math.sin(t*math.tau/24),-12) for t in range(24)]
+        mesh('East Bay hills',verts,[(0,i+1,(i+1)%24+1) for i in range(24)],land)
+    # Solid city ground and street grid: downtown sits on land, with the bay beyond the waterfront.
+    asphalt=material('SF city streets','66727A',.5)
+    pavement=material('SF city blocks','93928A',.55)
+    box('San Francisco peninsula',-39,-24,-12.1,66,76,.4,asphalt)
+    for x in range(-67,-8,6):
+        for y in range(-59,12,7):box('City block',x,y,-11.85,5.15,6.1,.12,pavement)
+    # Low Rincon Hill and Financial District blocks leave landmark sightlines open.
+    for x,y,w,d,top in [(-13,-12,3,3,-1),(-12,-5,3,3,-2),(-13,3,3,3,-3),(-17,14,3,3,-4),(-24,17,3,4,0),(-30,-20,4,4,3),(-35,-11,3,4,5),(-38,3,3,4,2),(-43,17,4,4,3),(-40,25,4,4,1),(-23,-23,3,3,1),(-12,15,3,3,-6)]:
+        box('District building',x,y,(-12+top)/2,w,d,top+12,rng.choice(facade));box('Roof',x,y,top+.05,w+.1,d+.1,.10,roof)
     # Salesforce Tower: elliptical tapered glass shaft, rounded crown and tight horizontal banding.
     x,y=-24,-3
     rings=[(-12,1.9),(-8,1.92),(-3,1.86),(2,1.74),(5,1.53),(7,1.24),(8,.96),(8.5,.55),(8.7,.05)]

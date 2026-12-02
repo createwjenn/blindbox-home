@@ -20,7 +20,7 @@ internal fun registerPlacedCollectible(content: SpatialViewContent, model: Entit
     }
 }
 
-internal fun registerPlacementPreview(content: SpatialViewContent, model: Entity, id: String, place: () -> Boolean) {
-    model.components.set(AccessibilityComponent("Placement preview", nameOf(id)).apply { isAccessibilityElement = true })
-    content.setAccessibilityActions(model, "room.placement.preview") { onClick("Place here", place) }
+internal fun registerPlaceButton(content: SpatialViewContent, panel: Entity, place: () -> Boolean) {
+    panel.components.set(AccessibilityComponent("Place item", "Confirm the preview position").apply { isAccessibilityElement = true })
+    content.setAccessibilityActions(panel, "room.placement.preview") { onClick("Place item", place) }
 }

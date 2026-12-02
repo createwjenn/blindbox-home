@@ -22,8 +22,7 @@ internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val tu
 
 internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListener {
     val keys = NavigationKeys()
-    var orbitYaw = 0f
-    var orbitPitch = 0f
+    var orbitYaw = 180f
     private val jump = java.util.concurrent.atomic.AtomicBoolean(false)
     private var aHeld = false
     private var bHeld = false
@@ -80,8 +79,7 @@ internal suspend fun driveWorldActor(
     val neckDepth = figure.swimNeckHeight?.let { it * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE }
     val walker = WorldWalker(terrain, neckDepth)
     destination?.walker = walker
-    input.orbitYaw = 0f
-    input.orbitPitch = 0f
+    input.orbitYaw = 180f
     val replay = WorldRouteReplay(terrain)
     var swimTime = 0f
     var footY = walker.support
@@ -125,7 +123,6 @@ internal suspend fun driveWorldActor(
                 30f * sign(axes.turn)
             } else 0f
             input.orbitYaw = (input.orbitYaw + snap + axes.pan * 80f * dt) % 360f
-            input.orbitPitch = (input.orbitPitch + axes.tilt * 55f * dt).coerceIn(-45f, 35f)
             val magnitude = hypot(axes.x, axes.forward)
             val strength = ((magnitude - .16f) / .84f).coerceIn(0f, 1f)
             val frameX = walker.x

@@ -143,6 +143,30 @@ def export_pond_mask(nav, destination, subdivisions=4):
 
 
 def export_shorelines(nav, destination):
+    if nav.get('pondPolygon'):
+        # Sample the authored bank directly. Navigation cells are too coarse
+        # to draw its diagonal edges in a headset.
+        polygon = np.asarray(nav['pondPolygon'])
+        spacing = nav['cell'] / 4
+        origin = polygon.min(0) - spacing
+        cols, rows = np.ceil((polygon.max(0) - origin) / spacing).astype(int) + 2
+        x, z = np.meshgrid(origin[0] + spacing * np.arange(cols),
+                           origin[1] + spacing * np.arange(rows))
+        inside = np.zeros(x.shape, dtype=bool)
+        distance = np.full(x.shape, np.inf)
+        for (ax, az), (bx, bz) in zip(polygon, np.roll(polygon, -1, axis=0)):
+            dx, dz = bx - ax, bz - az
+            if dx == dz == 0:
+                continue
+            t = np.clip(((x - ax) * dx + (z - az) * dz) / (dx*dx + dz*dz), 0, 1)
+            distance = np.minimum(distance, np.hypot(x - ax - t*dx, z - az - t*dz))
+            if dz != 0:
+                inside ^= ((az > z) != (bz > z)) & (x < ax + (z - az) * dx / dz)
+        fade = np.clip(distance / nav['cell'], 0, 1)
+        mask = np.where(inside, fade * fade * (3 - 2 * fade), 0)
+        header = struct.pack('>IIffff', cols, rows, *origin, spacing, nav['waterLevel'])
+        (destination / 'shoreline.bin').write_bytes(header + np.rint(mask * 255).astype(np.uint8).tobytes())
+        return
     regions = nav.get('waterRegions')
     if regions:
         for i, region in enumerate(regions):
@@ -203,7 +227,7 @@ if __name__ == '__main__':
             sx, sy, sz = nav['spawn']
             export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08))
             export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
-        if slug in ('secret-capybara-toilet', 'tralalero-tralala', 'niu-lai'):
+        if slug in ('secret-capybara-toilet', 'tralalero-tralala', 'niu-lai', 'tung-tung-tung'):
             export_shorelines(nav, destination)
         else:
             export_water(nav, destination / 'water.glb')

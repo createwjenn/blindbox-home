@@ -42,7 +42,7 @@ def panorama(source, origin, size=(1024, 512)):
     # Coarse-to-fine normalized convolution fills undersampled angular bins.
     result = Image.new('RGB', (1,1), tuple(np.average(colors, axis=0, weights=weights).astype(int)))
     coverage = np.minimum(1,mass)
-    for width in (16,32,64,128,256,512,w):
+    for width in (2**i for i in range(4, int(math.log2(w))+1)):
         small=(width,width//2)
         a=Image.fromarray(coverage.astype('float32')).resize(small,Image.Resampling.BOX)
         den=np.asarray(a).clip(.000001)
@@ -85,7 +85,8 @@ if __name__=='__main__':
     for slug,folder in WORLDS.items():
         src=args.dist/'assets'/folder
         sx,sy,sz=json.loads((src/'navigation-playable.json').read_text())['spawn']
-        pic=panorama(src/'ceramic.spz',(sx,sy+.56,sz+1.08))
+        size = (2048, 1024) if slug == 'strawberlina' else (1024, 512)
+        pic=panorama(src/'ceramic.spz',(sx,sy+.56,sz+1.08),size)
         sphere(ASSETS/'worlds'/slug/'horizon.glb',pic)
         srcpic=args.dist/'assets/world-wallpapers'/f'{slug}.png'
         art=ASSETS.parent/'res/drawable-nodpi'/('painting_'+slug.replace('-','_')+'.jpg')

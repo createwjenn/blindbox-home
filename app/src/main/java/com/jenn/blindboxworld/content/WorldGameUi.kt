@@ -121,6 +121,23 @@ private val resultGreen = Color(0xFFD9EB97)
 internal const val WORLD_PANEL_DP = 800
 
 @Composable
+internal fun WorldWelcome(figure: String, start: () -> Unit, back: () -> Unit) {
+    ActionCard(520) {
+        Text("Welcome to ${nameOf(figure)}’s world", color = chalk, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Image(painterResource(worldPickupArt(figure)), infoOf(figure).collectible, Modifier.size(88.dp))
+            Text("Collect all $WORLD_PICKUPS ${infoOf(figure).collectible} as fast as you can. Look at an item and pinch to go there.",
+                color = chalk, fontSize = 21.sp, modifier = Modifier.weight(1f))
+        }
+        Text("Finish in under 90 seconds to unlock the painting.", color = resultGreen, fontSize = 20.sp)
+        Text("Within 1 min · 30 coins\nUnder 2 min · 20 coins\nWithin 3 min · 15 coins\nWithin 5 min · 10 coins\nAny later finish · 6 coins",
+            color = chalk, fontSize = 18.sp)
+        CardAction("Start", primary = true, action = start)
+        CardAction("Return to room", action = back)
+    }
+}
+
+@Composable
 internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, collected: Boolean,
                          claim: () -> Unit, restart: () -> Unit, back: () -> Unit) {
     val name = nameOf(figure)
@@ -165,7 +182,7 @@ internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, c
                         }
                     }
                 }
-                Text("To unlock the painting, collect all $WORLD_PICKUPS items in ${PAINTING_TIME_MS / 1000} seconds or less.", color = dark,
+                Text("To unlock the painting, collect all $WORLD_PICKUPS items in under ${PAINTING_TIME_MS / 1000} seconds.", color = dark,
                     textAlign = TextAlign.Center, fontSize = 18.sp, lineHeight = 21.sp)
                 ResultButton(if (collected) "Painting collected" else "Collect painting", true,
                     enabled = eligible && !collected && !round.preview, onClick = claim)

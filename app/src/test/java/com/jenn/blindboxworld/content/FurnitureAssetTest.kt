@@ -41,7 +41,9 @@ class FurnitureAssetTest {
     }
     @Test fun authoredAssembliesSurviveEveryLightingReplacement() {
         val assets=File(source,"assets")
-        val required=loftPieces.map { it.id }.toSet()-"machine"
+        val bank = header(File(assets, "furniture/piggy-bank.glb"))
+        assertTrue(bank.getAsJsonArray("meshes").size() > 0)
+        val required=loftPieces.map { it.id }.toSet()-setOf("machine", "piggy-bank")
         for(file in listOf(File(assets,"collection-room.glb"))+File(assets,"atmosphere").listFiles { f->f.extension=="look" }!!.toList()) {
             val doc=header(file,file.extension=="look")
             val nodes=doc.getAsJsonArray("nodes")

@@ -186,6 +186,10 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
     const folder = path.join(dest,slug);
     mkdirSync(folder,{recursive:true});
     const graph = {cell:nav.cell, runSpeed, label:pickupThemes[slug].label.toLowerCase(), nodes, pickups:chosen};
+    if (slug === 'strawberlina') {
+        graph.spawnIndex = nodes.findIndex(([x,z]) => x === 2 && z === -5);
+        assert.ok(graph.spawnIndex >= 0);
+    }
     writeFileSync(path.join(folder,'navigation.json'),JSON.stringify(graph));
     writePickup(slug, slug === 'tung-tung-tung' ? path.join(dest,'..','tung-wood.glb') : path.join(folder,'pickup.glb'));
     if (slug === 'secret-capybara-toilet') await writeKoi(nav, folder);

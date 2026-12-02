@@ -54,7 +54,8 @@ internal fun legacyFigureDrawDay(unboxed: Collection<Long>, zone: ZoneId = ZoneI
 internal const val EXTRA_DRAW_COST = 20
 
 /** Slot gestures can only pay for the daily draw. Additional draws require the exchange button. */
-internal fun drawCost(lastDay: String?, today: String, exchange: Boolean, balance: Int): Int? {
+internal fun drawCost(lastDay: String?, today: String, exchange: Boolean, balance: Int, hasCharacter: Boolean = true): Int? {
+    if (!hasCharacter) return 1.takeIf { !exchange && balance >= it }
     if ((lastDay == today) != exchange) return null
     val price = if (exchange) EXTRA_DRAW_COST else 1
     return price.takeIf { balance >= it }

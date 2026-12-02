@@ -107,6 +107,7 @@ def main():
     yaw = math.atan2(3.62, 3.70)
     outlines['machine'] = boundary(vertices @ np.array([[math.cos(yaw), -math.sin(yaw)],
                                                        [math.sin(yaw), math.cos(yaw)]]))
+    outlines["piggy-bank"] = boundary(Glb(ASSETS/"furniture/piggy-bank.glb").points()[:, [0, 2]])
     catalogue = json.loads((ASSETS/'furniture/catalogue.json').read_text())
     for key,_,category,*_ in catalogue:
         vertices = Glb(ASSETS/'furniture'/f'{key}.glb').points()

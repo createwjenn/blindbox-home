@@ -9,8 +9,8 @@ import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 
-internal const val STATION_RING_DIAMETER = .55f
-internal const val STATION_RING_HEIGHT = .034f
+internal const val STATION_RING_DIAMETER = 0.55f
+internal const val STATION_RING_HEIGHT = 0.034f
 
 /** Intersect the pointer ray with the visible pad plane. The floor input panel sits below it. */
 internal fun stationRingContact(eye: RoomSpot, through: RoomSpot): FloorPoint? {
@@ -37,12 +37,13 @@ internal fun floorContact(point: RoomSpot): FloorPoint? {
 /** A tracked downwards ray can still reach the physical floor between physics updates. */
 internal fun projectedRoomFloor(eye: RoomSpot, through: RoomSpot): FloorPoint? {
     val down = eye.y - through.y
-    if (eye.y <= 0f || down < .001f) return null
+    if (eye.y <= 0f || down < 0.001f) return null
     val t = eye.y / down
     return floorContact(RoomSpot(eye.x + (through.x-eye.x)*t, 0f, eye.z + (through.z-eye.z)*t))
 }
 
-internal fun stationFloorTarget(machine: Boolean) = Entity().apply {
+internal fun stationFloorTarget(machine: Boolean): Entity {
+    return Entity().apply {
     setName(if (machine) "stationFloor:machine" else "stationFloor:stand")
     components.set(TransformComponent())
     val width = if (machine) 1.90f else 1.58f
@@ -52,4 +53,6 @@ internal fun stationFloorTarget(machine: Boolean) = Entity().apply {
         physicsMaterial = PhysicsMaterialResource()
     ))
     components.set(InteractableComponent())
+}
+
 }

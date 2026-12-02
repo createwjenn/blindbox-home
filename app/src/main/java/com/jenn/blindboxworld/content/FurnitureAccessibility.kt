@@ -23,6 +23,7 @@ internal fun registerFurnitureAction(content: SpatialViewContent, target: Entity
         "arc-lamp" -> content.setAccessibilityActions(target, "room.decor.arc-lamp") { onClick("Inspect item", inspect) }
         "sofa" -> content.setAccessibilityActions(target, "room.decor.sofa") { onClick("Inspect item", inspect) }
         "wool-rug" -> content.setAccessibilityActions(target, "room.decor.wool-rug") { onClick("Inspect item", inspect) }
+        "piggy-bank" -> content.setAccessibilityActions(target, "room.piggy-bank") { onClick("Show coin balance", inspect) }
         "coffee-table" -> content.setAccessibilityActions(target, "room.decor.coffee-table") { onClick("Inspect item", inspect) }
         "chair" -> content.setAccessibilityActions(target, "room.decor.chair") { onClick("Inspect item", inspect) }
         "ottoman" -> content.setAccessibilityActions(target, "room.decor.ottoman") { onClick("Inspect item", inspect) }

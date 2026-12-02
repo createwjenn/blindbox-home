@@ -26,7 +26,8 @@ internal class SwimWake {
 }
 
 internal fun hasRippleWater(figure: String) =
-    figure == "secret-capybara-toilet" || figure == "niu-lai" || figure == "tralalero-tralala"
+    figure == "secret-capybara-toilet" || figure == "niu-lai" ||
+        figure == "tralalero-tralala" || figure == "tung-tung-tung"
 
 /** Transparent highlights reveal the reflection, rocks, plants and fish in the original captures. */
 internal suspend fun animateWorldWater(world: Entity, context: Context, figure: String, wake: SwimWake) = coroutineScope {

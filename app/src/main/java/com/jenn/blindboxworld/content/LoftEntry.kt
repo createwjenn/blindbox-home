@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -32,6 +34,8 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -51,13 +55,18 @@ import kotlinx.coroutines.withContext
 fun BlindboxExperience() {
     var entered by remember { mutableStateOf(false) }
     val entry = remember { EntryLoad() }
+    val discovery = remember { RoomDiscovery() }
     val scope = rememberCoroutineScope()
     val tracking = remember { runCatching { HMDTrackingProvider() }.getOrNull() }
-    DisposableEffect(tracking) {
-        runCatching { tracking?.start() }
-        onDispose { runCatching { tracking?.stop() } }
+    LaunchedEffect(tracking) {
+        try {
+            while (true) {
+                tracking?.ensureTrackingStarted()
+                delay(750)
+            }
+        } finally { runCatching { tracking?.stop() } }
     }
-    if (entered) HomeStage(tracking, entry) {
+    if (entered) HomeStage(tracking, entry, discovery) {
         entry.clear()
         entered = false
     } else DoorLanding(tracking, entry) {
@@ -89,10 +98,28 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
         }
     }
     LaunchedEffect(entry.active,transitionPanel) { transitionPanel?.enabled=entry.active }
-    var doorLeaf by remember { mutableStateOf<Entity?>(null) }
+    var entranceFrame by remember { mutableStateOf<Entity?>(null) }
+    var entranceDoor by remember { mutableStateOf<Entity?>(null) }
+    var entranceCenter by remember { mutableStateOf<Vector3?>(null) }
+    var recoverDoor by remember { mutableStateOf<Entity?>(null) }
+    var exitButton by remember { mutableStateOf<Entity?>(null) }
     var doorButton by remember { mutableStateOf<Entity?>(null) }
     var landingRoot by remember { mutableStateOf<Entity?>(null) }
-    RenderHands(landingRoot, tracking)
+    fun recenterDoor(useViewDirection: Boolean = true) {
+        val root = landingRoot ?: return
+        val frame = entranceFrame ?: return
+        val door = entranceDoor ?: return
+        val head = tracking?.latestData?.hmdPose ?: return
+        val forward = head.rotation.rotateVector(Vector3(0f, 0f, -1f))
+        val length = kotlin.math.hypot(forward.x, forward.z)
+        if (length < .25f) return
+        val offset = if (useViewDirection) head.rotation.rotateVector(Vector3(0f, -.20f, -2.25f))
+            else Vector3(forward.x / length * 2.25f, -.32f, forward.z / length * 2.25f)
+        val center = root.convertPositionFrom(head.position + offset, null)
+        faceEntrance(root, frame, door, center, head.position)
+        entranceCenter = center
+    }
+    val gazePointer = rememberPlacementPointer(false, remember { RoomMotion() })
     var ready by remember { mutableStateOf(false) }
     var disposed by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -104,14 +131,38 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
             landingRoot = null
         }
     }
-    LaunchedEffect(landingRoot, ready) {
-        if (ready) landingRoot?.let { root ->
-            navigateInterior(root, Interior.LANDING, { root.heading() }, { tracking?.latestData?.hmdPose })
+    // Fixed world position; face the eye position without following the viewing direction.
+    LaunchedEffect(landingRoot, entranceFrame, entranceDoor, entranceCenter) {
+        val root = landingRoot ?: return@LaunchedEffect
+        val frame = entranceFrame ?: return@LaunchedEffect
+        val door = entranceDoor ?: return@LaunchedEffect
+        val center = entranceCenter ?: return@LaunchedEffect
+        while (true) withFrameNanos {
+            tracking?.latestData?.hmdPose?.let { pose ->
+                faceEntrance(root, frame, door, center, pose.position)
+                val world = root.convertPositionTo(center, null)
+                val delta = world - pose.position
+                val forward = pose.rotation.rotateVector(Vector3(0f,0f,-1f))
+                val distance = kotlin.math.sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z)
+                val facing = (delta.x*forward.x + delta.y*forward.y + delta.z*forward.z) / distance.coerceAtLeast(.001f)
+                recoverDoor?.enabled = !entry.active && (facing < .65f || distance < .65f || distance > 4f)
+            }
         }
     }
+    LaunchedEffect(landingRoot, ready) {
+        val root = landingRoot ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        val target = GazeTarget(root)
+        try {
+            while (true) withFrameNanos {
+                target.update(gazePointer.gazeRay(), tracking?.latestData?.hmdPose, false, !entry.active)
+            }
+        } finally { target.dispose() }
+    }
     val context = LocalContext.current
-    val buttonWidth = 180.dp
-    val buttonScale = .58f / LocalPhysicalLengthConverter.current.dpToLength(buttonWidth, LengthUnit.Meters)
+    val doorwayScale = .60f
+    val buttonWidth = 240.dp
+    val buttonScale = .72f / LocalPhysicalLengthConverter.current.dpToLength(buttonWidth, LengthUnit.Meters)
     LaunchedEffect(landingRoot) {
         val root = landingRoot ?: return@LaunchedEffect
         animateEntryCirrus(root, context)
@@ -120,14 +171,8 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
         if (!ready || disposed) return false
         ready = false
         doorButton?.enabled = false
+        exitButton?.enabled = false
         scope.launch {
-            val transform = doorLeaf?.components?.get(TransformComponent::class.java)
-            for (step in 0..60) {
-                val t=step/60f
-                val eased=t*t*(3f-2f*t)
-                transform?.setEulerAngles(com.pico.spatial.core.math.EulerAngles(0f,96f*eased,0f))
-                delay(16)
-            }
             delay(120)
             enter()
         }
@@ -140,9 +185,26 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
     }
     SpatialView(modifier = tapDoor, attachments = {
         AttachmentPanel("entryLoading") { EntranceLoading(entry) }
+        AttachmentPanel("exitApp") {
+            Button(onClick = {
+                val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                    .filterIsInstance<android.app.Activity>().firstOrNull()
+                if (activity != null) activity.finishAndRemoveTask()
+                else context.getSystemService(android.app.ActivityManager::class.java).appTasks
+                    .forEach { it.finishAndRemoveTask() }
+            }, modifier = Modifier.width(buttonWidth).heightIn(min = 64.dp).semantics { contentDescription = "Exit app, exit to PICO Home" }) {
+                Text("Exit app")
+            }
+        }
+        AttachmentPanel("recoverDoor") {
+            Button(onClick = { recenterDoor() }) { Text("Bring door here") }
+        }
         AttachmentPanel("doorButton") {
-            Box(Modifier.width(buttonWidth)) {
-                CardAction("Enter room", primary = true) { enterDoor() }
+            Box(Modifier.width(176.dp)) {
+                Button(onClick = { enterDoor() }, enabled = ready,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).spatialHoverEffect()) {
+                    Text("Enter room")
+                }
             }
         }
     }, initial = { content, panels ->
@@ -154,6 +216,12 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
             content.addEntity(landing)
             val mask=Entity().apply { components.set(TransformComponent()) }
             content.addEntity(mask);transitionAnchor=mask
+            panels.entity("recoverDoor")?.let {
+                mask.addChild(it)
+                it.place(0f, -.24f, -2.5f, buttonScale)
+                it.enabled = false
+                recoverDoor = it
+            }
             panels.entity("entryLoading")?.let {
                 mask.addChild(it);it.place(0f,0f,-1.2f,maskScale);it.enabled=false;transitionPanel=it
             }
@@ -167,6 +235,7 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
                     return@withContext
                 }
                 val frame = Entity().apply { components.set(TransformComponent()) }
+                frame.place(0f, 0f, 0f, doorwayScale)
                 landing.addChild(frame)
                 frame.addChild(scene)
                 // Some SDK backends flatten imported GLB nodes. In that case bind the hit
@@ -176,7 +245,8 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
                     place(0f, .86f, -4.12f)
                     frame.addChild(this)
                 }
-                doorLeaf = scene.namedDescendant("Door leaf")
+                entranceFrame = frame
+                entranceDoor = door
                 door.setName("entryDoor")
                 door.makeTappable(Vector3(1.42f, 2.52f, .30f), 1.25f)
                 door.components.set(AccessibilityComponent("Door 404", "Entrance").apply {
@@ -185,10 +255,15 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
                 content.setAccessibilityActions(door, "landing.front-door") {
                     onClick("Enter room") { enterDoor() }
                 }
+                panels.entity("exitApp")?.let { button ->
+                    door.addChild(button)
+                    button.place(0f, -.25f, .32f, buttonScale / doorwayScale)
+                    exitButton = button
+                }
                 panels.entity("doorButton")?.let { button ->
                     doorButton = button
-                    // Door-local metres. The brass plaque is centered at y=1.87 and faces +Z.
-                    button.place(0f, 1.62f, .175f, buttonScale)
+                    // Keep the native gaze/pinch hit plane clearly in front of the door collider.
+                    button.place(0f, 1.62f, .32f, buttonScale / doorwayScale)
                     door.addChild(button)
                     button.components.set(AccessibilityComponent("Entry controls", "").apply {
                         isAccessibilityElement = true
@@ -207,22 +282,17 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
                 val settleUntil = android.os.SystemClock.uptimeMillis() + 1100
                 while (ownsLanding() && android.os.SystemClock.uptimeMillis() < settleUntil) delay(20)
                 if (!ownsLanding()) return@withContext
+                // Do not freeze an absent or near-vertical startup pose into the entrance anchor.
+                while (ownsLanding()) {
+                    val pose = tracking?.latestData?.hmdPose
+                    val forward = pose?.rotation?.rotateVector(Vector3(0f,0f,-1f))
+                    if (pose != null && forward != null && kotlin.math.hypot(forward.x,forward.z) > .65f) break
+                    delay(40)
+                }
+                if (!ownsLanding()) return@withContext
                 val head = tracking?.latestData?.hmdPose
                 landing.alignView(LoftView(0f, 1.55f, 0f, 0f), head)
-                // Frame the full door below the sightline (reference center at 51%, 62.5%).
-                // Moving the entrance group keeps the starting eyes inside the landing's travel bounds.
-                val offset = Vector3(.092f, -.74f, -3.66f)
-                val desired = if (head == null) Vector3(offset.x, 1.55f + offset.y, offset.z) else {
-                    // Use the launch pitch as well as yaw so a tilted headset sees the door face-on.
-                    frame.components[TransformComponent::class.java]?.setQuaternion(
-                        landing.convertRotationFrom(head.rotation, null))
-                    val direction = head.rotation.rotateVector(offset)
-                    landing.convertPositionFrom(Vector3(head.position.x + direction.x,
-                        head.position.y + direction.y, head.position.z + direction.z), null)
-                }
-                val center = door.convertPositionTo(Vector3(0f, 1.25f, 0f), landing)
-                frame.components[TransformComponent::class.java]?.setPosition(
-                    Vector3(desired.x - center.x, desired.y - center.y, desired.z - center.z))
+                recenterDoor(useViewDirection = false)
                 door.enabled = true
                 ready = true
             }
@@ -234,6 +304,21 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
             }
         }
     })
+}
+
+/** Billboard around a fixed center: head rotation never translates the door. */
+private fun faceEntrance(root: Entity, frame: Entity, door: Entity,
+                         center: Vector3, eyePosition: Vector3) {
+    val transform = frame.components[TransformComponent::class.java] ?: return
+    val eye = root.convertPositionFrom(eyePosition, null)
+    val delta = eye - center
+    val horizontal = kotlin.math.hypot(delta.x, delta.z)
+    if (horizontal < .001f && kotlin.math.abs(delta.y) < .001f) return
+    val yaw = Math.toDegrees(kotlin.math.atan2(delta.x, delta.z).toDouble()).toFloat()
+    val pitch = -Math.toDegrees(kotlin.math.atan2(delta.y, horizontal).toDouble()).toFloat()
+    transform.setEulerAngles(com.pico.spatial.core.math.EulerAngles(pitch, yaw, 0f))
+    val current = door.convertPositionTo(Vector3(0f, 1.25f, 0f), root)
+    transform.setPosition(transform.position + center - current)
 }
 
 private fun Entity.namedDescendant(name: String): Entity? {

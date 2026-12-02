@@ -24,9 +24,10 @@ internal class WorldTerrain(
     val cells: List<WorldCell>,
     val pickupCells: List<Int>,
     val runSpeed: Float,
+    val spawnIndex: Int = 0,
 ) {
     private fun center(i: Int) = (i + .5f) * cell
-    val spawn = cells.first().let { Vector3(center(it.ix), it.ground, center(it.iz)) }
+    val spawn = cells[spawnIndex].let { Vector3(center(it.ix), it.ground, center(it.iz)) }
     // Keep the original Tung entry framing. The other captures use their own authored spawns.
     val origin = Vector3(-spawn.x * WORLD_SCALE, (.12f - spawn.y) * WORLD_SCALE, -(spawn.z + 1.08f) * WORLD_SCALE)
     private fun stage(x: Float, y: Float, z: Float) =
@@ -207,8 +208,10 @@ internal class WorldTerrain(
             val pickupCells = List(WORLD_PICKUPS) { picks.getInt(it) }
             require(pickupCells.distinct().size == WORLD_PICKUPS) { "$slug has overlapping pickup cells" }
             require(pickupCells.all { it in cells.indices }) { "$slug has an invalid pickup cell" }
-            val reachable = mutableSetOf(0)
-            val pending = ArrayDeque<Int>(); pending.add(0)
+            val spawnIndex = json.optInt("spawnIndex", 0)
+            require(spawnIndex in cells.indices)
+            val reachable = mutableSetOf(spawnIndex)
+            val pending = ArrayDeque<Int>(); pending.add(spawnIndex)
             while (pending.isNotEmpty()) {
                 for (next in cells[pending.removeFirst()].links) {
                     require(next == -1 || next in cells.indices) { "$slug has an invalid navigation link" }
@@ -217,7 +220,7 @@ internal class WorldTerrain(
             }
             require(pickupCells.all { it in reachable }) { "$slug has a pickup disconnected from the spawn" }
             WorldTerrain(json.getDouble("cell").toFloat(), cells, pickupCells,
-                json.getDouble("runSpeed").toFloat())
+                json.getDouble("runSpeed").toFloat(), spawnIndex)
         }
     }
 }
@@ -229,7 +232,7 @@ internal class WorldWalker(private val terrain: WorldTerrain, private val neckDe
         private set
     var z = terrain.spawn.z
         private set
-    var cellIndex = 0
+    var cellIndex = terrain.spawnIndex
         private set
     private val acquired = BooleanArray(terrain.pickupCells.size)
     private val surface get() = terrain.cells[cellIndex]

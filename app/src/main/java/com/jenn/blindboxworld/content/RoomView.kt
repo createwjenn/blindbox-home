@@ -15,6 +15,7 @@ import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDPose
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.sign
 
@@ -170,8 +171,11 @@ internal class RoomMotion {
 
     // Station framing has a finite turn budget. Sampling the live view as an error
     // every frame would rotate the loft against someone looking over their shoulder.
+    var goalHeading: Float? = null
+        private set
     private var stationTurnRemaining = 0f
-    val framingTurnComplete get() = stationTurnRemaining == 0f
+    private var arrivalFocus: RoomSpot? = null
+    val framingTurnComplete get() = stationTurnRemaining == 0f && arrivalFocus == null
     private var stationHeadYaw: Float? = null
     var homeFraming = false
         private set
@@ -182,7 +186,7 @@ internal class RoomMotion {
 
     fun finishHomeFraming() { homeFraming = false }
 
-    fun walkTo(x: Float, z: Float, facing: Float? = null): Boolean {
+    fun walkTo(x: Float, z: Float, facing: Float? = null, focusOnArrival: RoomSpot? = null): Boolean {
         homeFraming = false
         val from = position ?: return false
         val target = FloorPoint(x, z)
@@ -196,7 +200,9 @@ internal class RoomMotion {
         path.clear()
         path.addAll(waypoints)
         goal = target
-        stationTurnRemaining = facing?.let { signedAngle(heading - it) } ?: 0f
+        goalHeading = facing
+        arrivalFocus = focusOnArrival
+        stationTurnRemaining = facing?.takeIf { focusOnArrival == null }?.let { signedAngle(heading - it) } ?: 0f
         stationHeadYaw = null
         ViewZoom.clear()
         replanned = false
@@ -204,8 +210,21 @@ internal class RoomMotion {
         return true
     }
 
+    fun completeComfortTravel(target: FloorPoint, facing: Float) {
+        arrivalFocus = null
+        stationTurnRemaining = 0f
+        stationHeadYaw = null
+        goalHeading = null
+        clearSteps()
+        homeFraming = false
+        observe(target, facing)
+        arrived(target)
+    }
+
     fun cancelWalk() {
         homeFraming = false
+        goalHeading = null
+        arrivalFocus = null
         stationTurnRemaining = 0f
         stationHeadYaw = null
         if (goal != null) status = "Walk canceled"
@@ -217,7 +236,18 @@ internal class RoomMotion {
 
     private fun signedAngle(degrees: Float) = ((degrees % 360f + 540f) % 360f) - 180f
 
-    fun steerTowardStation(trackedHeadYaw: Float, dt: Float): Float {
+    fun steerTowardStation(trackedHeadYaw: Float, dt: Float, viewHeading: Float = heading): Float {
+        arrivalFocus?.let { focus ->
+            if (goal != null) return 0f
+            val at = position ?: return 0f
+            val desired = Math.toDegrees(atan2(at.x-focus.x,at.z-focus.z).toDouble()).toFloat()
+            val error = signedAngle(viewHeading-desired)
+            if (abs(error) <= .6f) {
+                arrivalFocus = null
+                return 0f
+            }
+            return error.coerceIn(-TURN_SPEED*dt,TURN_SPEED*dt)
+        }
         if (stationTurnRemaining == 0f) return 0f
         val initialYaw = stationHeadYaw ?: trackedHeadYaw.also { stationHeadYaw = it }
         if (abs(signedAngle(trackedHeadYaw - initialYaw)) >= 4f) {
@@ -321,6 +351,7 @@ internal class RoomMotion {
 internal suspend fun navigateInterior(
     root: Entity, interior: Interior, rootYaw: () -> Float, pose: () -> HMDPose?,
     motion: RoomMotion = RoomMotion(), onYawChanged: (Float) -> Unit = {}, onStepBack: () -> Unit = {},
+    comfort: () -> Boolean = { false }, transition: suspend (() -> Unit) -> Unit = { it() },
 ) {
     val provider = runCatching { ControllerTrackingProvider() }.getOrNull()
     ViewZoom.clear()
@@ -337,6 +368,7 @@ internal suspend fun navigateInterior(
         var pitch = 0f
         while (true) {
             val now = withFrameNanos { it }
+            val resumed = now - previous > 1_000_000_000L
             val dt = ((now - previous) * 1e-9f).coerceIn(0f, .05f)
             previous = now
             if (!root.valid) break
@@ -350,6 +382,15 @@ internal suspend fun navigateInterior(
                 continue
             }
             var yaw = rootYaw()
+            if (resumed && interior == Interior.LOFT) {
+                // The tracking origin can move when the headset wakes on a different surface.
+                val last = motion.position
+                if (last != null) {
+                    yaw = root.alignView(LoftView(last.x, doorwayView.y, last.z, motion.heading), head)
+                    pitch = 0f
+                    onYawChanged(yaw)
+                }
+            }
             val local = root.convertPositionFrom(head.position, null)
             val current = FloorPoint(local.x, local.z)
             val origin = root.pos()
@@ -366,8 +407,24 @@ internal suspend fun navigateInterior(
                 if (last != null) motion.cancelWalk()
                 RoomFloor.step(current, 0f, 0f)
             }
+            val comfortTarget = motion.goal
+            if (inLoft && comfort() && comfortTarget != null) {
+                val facing = motion.goalHeading ?: motion.heading
+                transition {
+                    val currentHead = pose() ?: head
+                    val height = root.convertPositionFrom(currentHead.position, null).y
+                    val newYaw = root.alignView(LoftView(comfortTarget.x, height, comfortTarget.z, facing), currentHead)
+                    pitch = 0f
+                    onYawChanged(newYaw)
+                    motion.completeComfortTravel(comfortTarget, facing)
+                }
+                lastYaw = rootYaw()
+                lastRoot = root.pos()
+                previous = withFrameNanos { it }
+                continue
+            }
             val controls = motion.controls(dt, inLoft)
-            val turn = controls.turn + motion.steerTowardStation(head.headingDegrees(), dt)
+            val turn = controls.turn + motion.steerTowardStation(head.headingDegrees(), dt, head.headingDegrees()-yaw)
             val level = if (motion.homeFraming) pitch.coerceIn(-55f * dt, 55f * dt) else 0f
             if (turn != 0f || controls.tilt != 0f || level != 0f) {
                 // Turn the room around the tracked eyes, preserving the viewer's local position.
@@ -404,63 +461,36 @@ internal suspend fun navigateInterior(
     }
 }
 
-/** Follow translation from a fixed tracking-space anchor. Head motion never orbits the world.
- * Shorten the camera boom at capture boundaries while preserving tracked head rotation. */
-internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain, pose: () -> HMDPose?,
-                                      input: CourtyardInput, actorCell: () -> Int?) {
-    val gardenTransform = garden.components[TransformComponent::class.java] ?: return
-    ViewZoom.clear()
-    var anchor: Vector3? = null
-    var entryYaw = 0f
-    var cameraYaw = input.orbitYaw
-    var distance = 2.35f
+/** Orbit a ground-relative focus. Head tracking stays independent of the virtual camera. */
+internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain,
+                                      pose: () -> HMDPose?, input: CourtyardInput, walker: () -> WorldWalker?) {
+    val transform = garden.components[TransformComponent::class.java] ?: return
+    val pitch = EulerAngles(45f, 0f, 0f).toQuat()
+    var focusInRoot: Vector3? = null
+    var shownYaw = input.orbitYaw
     var previous = withFrameNanos { it }
-    while (true) {
-        val now = withFrameNanos { it }
-        val dt = ((now - previous) * 1e-9f).coerceIn(0f, .05f)
-        previous = now
-        val entry = pose() ?: continue
-        if (anchor == null) {
-            anchor = entry.position
-            entryYaw = entry.headingDegrees()
-        }
-        distance = (distance - axis(input.zoomAxis) * 2f * dt - ViewZoom.advance(dt)).coerceIn(1.25f, 3.5f)
-        val inspected = WorldVerification.focus
-        val feet = inspected ?: actor.pos()
-        val focus = inspected ?: (feet + Vector3(0f, ACTOR_HEIGHT * .5f, 0f))
-        val deck = if (inspected == null) actorCell() else null
-        val (dx, dz) = rotY(0f, -distance, entryYaw)
-        val desired = root.convertPositionFrom(anchor + Vector3(dx, 0f, dz), null)
-        // The tracked offset includes physical leaning and zoom, even with a stationary actor.
-        val offset = root.convertPositionFrom(entry.position, null) - desired
-        val pitch = 16f - input.orbitPitch
-        fun rotation(yaw: Float) = EulerAngles(pitch, yaw, 0f).toQuat()
-        fun clearance(yaw: Float): Float {
-            val eye = focus + rotation(yaw).conjugate().rotateVector(offset)
-            return (terrain.cameraEye(eye, feet, deck) - focus).length()
-        }
-        // When a wall would push the lens into the actor, favour the closest
-        // open orbit angle. Retain the previous side around symmetrical corners.
-        fun angleDelta(to: Float, from: Float) = ((to - from + 180f).mod(360f)) - 180f
-        val preferred = input.orbitYaw
-        val minimum = minOf(1.55f, offset.length() * .9f)
-        var aim = preferred
-        var best = clearance(preferred)
-        if (best < minimum) {
-            for (step in 1..12) {
-                for (side in listOf(-1, 1)) {
-                    val candidate = preferred + side * step * 15f
-                    val score = minOf(minimum, clearance(candidate)) -
-                        (.001f * step * 15f + .0015f * abs(angleDelta(candidate,cameraYaw)))
-                    if (score > best) { best = score; aim = candidate }
-                }
+    ViewZoom.clear()
+    try {
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - previous) * 1e-9f).coerceIn(0f, .05f)
+            previous = now
+            val head = pose() ?: continue
+            val anchor = focusInRoot ?: run {
+                val (dx, dz) = rotY(0f, -3.2f, head.headingDegrees())
+                root.convertPositionFrom(head.position + Vector3(dx, 0f, dz), null).also { focusInRoot = it }
             }
+            val at = actor.pos()
+            val ground = walker()?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: at.y
+            val focus = WorldVerification.focus ?: Vector3(at.x, ground + ACTOR_HEIGHT * .45f, at.z)
+            // World yaw comes first, so the orbit always lies in the ground plane.
+            val remaining = (input.orbitYaw - shownYaw + 180f).mod(360f) - 180f
+            val step = remaining * (1f - kotlin.math.exp(-14f * dt))
+            shownYaw = (shownYaw + step.coerceIn(-150f * dt, 150f * dt)).mod(360f)
+            val rotation = pitch * EulerAngles(0f, shownYaw, 0f).toQuat()
+            // Compute both parts from this frame's pose, independent of scene transform readback.
+            transform.setQuaternion(rotation)
+            transform.setPosition(anchor - rotation.rotateVector(focus))
         }
-        cameraYaw = (cameraYaw + angleDelta(aim,cameraYaw).coerceIn(-85f*dt,85f*dt)) % 360f
-        val orientation = rotation(cameraYaw)
-        gardenTransform.setQuaternion(orientation)
-        val eye = focus + orientation.conjugate().rotateVector(offset)
-        val safe = terrain.cameraEye(eye, feet, deck)
-        moveViewer(root, desired, garden.convertPositionTo(focus + (safe - eye), root))
-    }
+    } finally { ViewZoom.clear() }
 }

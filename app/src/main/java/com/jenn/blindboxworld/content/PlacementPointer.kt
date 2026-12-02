@@ -24,6 +24,10 @@ import kotlin.math.sqrt
 
 /** Tracks the active pointing hand or gaze for placement and ground navigation. */
 internal class PlacementPointer(private val motion: RoomMotion, private val hand: HandTrackingProvider?) {
+    companion object {
+        // Landing and room use separate pointers; request consent only once per Activity.
+        private val consentRequested = java.util.WeakHashMap<Activity, Boolean>()
+    }
     private val eyes = EyeTrackingProvider()
     private val body = BodyTrackingProvider
     private val sessions = mutableListOf<DataProvider<*>>()
@@ -32,25 +36,43 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
     private val optionalSensors = mapOf<DataProvider<*>, String>(
         eyes to "com.picovr.permission.EYE_TRACKING",
     )
+    private var placing = false
+    private var placementHand: Boolean? = null // true = right; held for the entire placement
+    private var lastPlacementRay: Pair<Vector3, Vector3>? = null
+
     private var activity: Activity? = null
     var canEnableSensors by mutableStateOf(false)
         private set
 
     private fun startOnce(provider: DataProvider<*>) {
-        if (provider !in sessions && runCatching { provider.start() }.isSuccess) sessions.add(provider)
+        if (provider.state == DataProvider.State.STARTED || provider.state == DataProvider.State.PENDING) return
+        if (runCatching { provider.start() }.isSuccess && provider !in sessions) sessions.add(provider)
     }
 
     fun refresh(host: Activity?, placing: Boolean) {
         activity = host
+        if (this.placing != placing) {
+            this.placing = placing
+            placementHand = null
+            lastPlacementRay = null
+        }
         var canEnable = false
         for ((provider, permission) in optionalSensors) {
-            if (provider in sessions || provider.supportState == DataProvider.SupportState.DEVICE_NOT_SUPPORTED) continue
+            if (provider.supportState == DataProvider.SupportState.DEVICE_NOT_SUPPORTED) continue
             if (host?.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) startOnce(provider)
+            else if (host != null && provider in sessions) startOnce(provider)
             else if (host != null) canEnable = true
         }
         canEnableSensors = canEnable
         if (placing && body.supportState == DataProvider.SupportState.SUPPORTED) startOnce(body)
         else if (!placing && sessions.remove(body)) runCatching { body.stop() }
+    }
+
+    fun requestInitialConsent() {
+        val host = activity ?: return
+        if (!canEnableSensors || consentRequested.containsKey(host)) return
+        consentRequested[host] = true
+        enableSensors()
     }
 
     fun enableSensors() {
@@ -80,14 +102,36 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
         return position to d
     }
 
+    /** Eye-only feedback never substitutes hand aim or head-forward for real gaze. */
+    fun gazeRay(): Pair<Vector3, Vector3>? =
+        eyes.latestData?.eyePose?.let { aim(it.position, it.rotation) }
+
     val hasTrackedAim: Boolean get() = hand?.latestData?.let {
         it.rightAim?.isReady == true || it.leftAim?.isReady == true
     } == true || eyes.latestData?.eyePose != null
 
     fun ray(head: HMDPose, ground: Boolean = false): Pair<Vector3, Vector3> {
         hand?.latestData?.let { h ->
-            val pointing = listOfNotNull(h.rightAim, h.leftAim).filter { it.isReady }.maxByOrNull { it.aimValue }
-            pointing?.aimPose?.let { aim(it.position, it.rotation) }?.let { return it }
+            val right = h.rightAim?.takeIf { it.isReady }
+            val left = h.leftAim?.takeIf { it.isReady }
+            if (placing && placementHand == null && (right != null || left != null)) {
+                val forward = head.rotation.rotateVector(this.forward)
+                fun reach(position: Vector3): Float {
+                    val delta = position - head.position
+                    return delta.x * forward.x + delta.y * forward.y + delta.z * forward.z
+                }
+                placementHand = right != null && (left == null ||
+                    reach(right.aimPose.position) >= reach(left.aimPose.position))
+            }
+            val pointing = if (placing) {
+                if (placementHand == true) right else left
+            } else listOfNotNull(right, left).maxByOrNull { it.aimValue }
+            pointing?.aimPose?.let { aim(it.position, it.rotation) }?.let {
+                if (placing) lastPlacementRay = it
+                return it
+            }
+            // Tracking loss freezes the preview instead of transferring it to the other hand.
+            if (placing && placementHand != null) lastPlacementRay?.let { return it }
         }
         if (ground) eyes.latestData?.eyePose?.let { aim(it.position, it.rotation) }?.let { return it }
         motion.trackedController?.latestData?.let { c ->
@@ -121,9 +165,11 @@ internal fun rememberPlacementPointer(placing: Boolean, motion: RoomMotion): Pla
     }
     val hands = LocalHands.current
     val pointer = remember(motion, hands) { PlacementPointer(motion, hands) }
+    androidx.compose.runtime.SideEffect { pointer.refresh(activity, placing) }
     LaunchedEffect(pointer, placing, activity) {
         while (true) {
             pointer.refresh(activity, placing)
+            pointer.requestInitialConsent()
             delay(750)
         }
     }

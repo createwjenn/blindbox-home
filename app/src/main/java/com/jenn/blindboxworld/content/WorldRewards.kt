@@ -1,7 +1,12 @@
 package com.jenn.blindboxworld.content
 
-internal const val PAINTING_TIME_MS = 60_000L
+internal const val PAINTING_TIME_MS = 90_000L
+internal fun earnsPainting(elapsedMs: Long) = elapsedMs < PAINTING_TIME_MS
 
-internal fun worldRewardCoins(elapsedMs: Long): Int =
-    if (elapsedMs <= PAINTING_TIME_MS) 10
-    else (9L - (elapsedMs - PAINTING_TIME_MS - 1L) / 10_000L).coerceAtLeast(1L).toInt()
+internal fun worldRewardCoins(elapsedMs: Long) = when {
+    elapsedMs <= 60_000L -> 30
+    elapsedMs < 120_000L -> 20
+    elapsedMs <= 180_000L -> 15
+    elapsedMs <= 300_000L -> 10
+    else -> 6
+}

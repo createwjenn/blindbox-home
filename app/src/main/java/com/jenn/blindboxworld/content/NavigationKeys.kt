@@ -15,9 +15,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 /** A physical key can be tapped between render frames or held across multiple frames. */
 internal class NavigationKeys {
-    var onExit: (() -> Unit)? = null
     var onJump: (() -> Unit)? = null
     private var jumpHeld = false
+    var onExit: (() -> Unit)? = null
     private var exitHeld = false
 
     private val held = mutableSetOf<Int>()
@@ -54,6 +54,7 @@ internal class NavigationKeys {
     @Synchronized
     fun clear() {
         jumpHeld = false
+        exitHeld = false
         held.clear()
         pressedSinceSample.clear()
     }

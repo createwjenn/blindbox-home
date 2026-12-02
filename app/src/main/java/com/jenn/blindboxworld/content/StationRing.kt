@@ -9,7 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -26,6 +28,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 
@@ -43,6 +47,7 @@ internal fun StationRing(label: String, floorHovered: Boolean, walk: () -> Unit)
         label = "Center brightness")
     Canvas(Modifier.size(stationRingSize).clip(CircleShape)
         .spatialHoverEffect { alpha(if (it.isActive || mouseOver || floorHovered) 1f else .40f) }
+        .semantics { contentDescription = label }
         .clickable(interactionSource = input, indication = null, role = Role.Button, onClickLabel = label, onClick = walk)) {
         val radius = size.minDimension * .5f
         drawCircle(Brush.radialGradient(
@@ -58,7 +63,9 @@ internal const val FLOOR_PANEL_METERS = 8f
 
 /** Forward compositor contacts to the same 3D hit test used by tracked pointers. */
 @Composable
-internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, tap: (FloorPoint) -> Unit) {
+internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, gazeFloor: () -> FloorPoint?,
+                               tap: (FloorPoint, FloorPoint?) -> Unit) {
+    val currentGazeFloor by rememberUpdatedState(gazeFloor)
     val onHover by rememberUpdatedState(hover)
     val onTap by rememberUpdatedState(tap)
     fun point(x: Float, y: Float) = FloorPoint((x - .5f) * FLOOR_PANEL_METERS, (y - .5f) * FLOOR_PANEL_METERS)
@@ -76,7 +83,14 @@ internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, tap: (Flo
             }
         }
         .pointerInput(Unit) {
-            detectTapGestures { at -> onTap(point(at.x / size.width, at.y / size.height)) }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val gazeAtPress = currentGazeFloor()
+                down.consume()
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                up.consume()
+                onTap(point(up.position.x / size.width, up.position.y / size.height), gazeAtPress)
+            }
         }) {
         drawRect(Color.White.copy(alpha = 1f / 255f))
     }

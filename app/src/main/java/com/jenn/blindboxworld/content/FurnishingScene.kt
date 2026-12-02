@@ -55,6 +55,13 @@ private fun mountTarget(content: SpatialViewContent, holder: Entity, piece: Furn
 /** Each visible mesh gets its own pick surface, including shelf contents, thin frames and rugs. */
 private fun mountMeshTargets(holder: Entity, piece: Furnishing, content: SpatialViewContent,
                              choose: (String) -> Boolean, owned: MutableList<Entity>) {
+    // Thin art and scattered foliage need a continuous gaze target. Their
+    // authored bounds are relative to the pivot used to move the furniture.
+    if (piece.wall || piece.id in setOf("laurel-left", "laurel-right", "arc-lamp", "mushroom",
+            "table-globe", "sofa-lamp", "orb") || piece.category in setOf("plant", "lamp", "vase", "sculpt")) {
+        owned.add(mountTarget(content, holder, piece, choose))
+        return
+    }
     val parts = mutableListOf<Entity>()
     fun visit(node: Entity) {
         if (node.components[ModelComponent::class.java]?.mesh != null) parts.add(node)
@@ -67,7 +74,7 @@ private fun mountMeshTargets(holder: Entity, piece: Furnishing, content: Spatial
     }
     // One compound pick surface lets the compositor highlight the whole object.
     // Imported meshes can have offset pivots and non-uniform scale.
-    val shapes = parts.map { part ->
+    val meshShapes = parts.map { part ->
         val mesh = part.components[ModelComponent::class.java]!!.mesh!!
         val scale = part.convertScaleTo(Vector3.ONE, holder)
         val rigid = kotlin.math.abs(scale.x-1f) < .001f && kotlin.math.abs(scale.y-1f) < .001f &&
@@ -83,13 +90,21 @@ private fun mountMeshTargets(holder: Entity, piece: Furnishing, content: Spatial
                 .offsetByTranslation(bounds.center)
         }
     }
+    val top = when (piece.id) {
+        "coffee-table" -> .412f
+        "dining-table" -> .785f
+        else -> null
+    }
+    val shapes = if (top == null) meshShapes else meshShapes + ShapeResource
+        .createBox(Vector3(piece.width, .07f, piece.depth))
+        .offsetByTranslation(Vector3(0f, top - .035f, 0f))
     holder.components.set(CollisionComponent(collisionShape=shapes, physicsMaterial=PhysicsMaterialResource()))
     holder.components.set(InteractableComponent())
     holder.components.set(HoverEffectComponent())
     registerFurnitureAction(content, holder, piece) { choose(piece.id) }
 }
 
-private class FurnitureGlow {
+private class FurnitureGlow(private val outlineOnly: Boolean = false) {
     private var white: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
     private var outline: com.pico.spatial.core.ecs.resource.UnlitMaterial? = null
     private val layers = mutableListOf<Entity>()
@@ -113,6 +128,7 @@ private class FurnitureGlow {
         }
         outline = rim
         fun visit(part: Entity) {
+            if (part.getName() == "navigationGlow") return
             part.getChildren().forEach(::visit)
             val source = part.components[ModelComponent::class.java] ?: return
             val mesh = source.mesh ?: return
@@ -125,14 +141,18 @@ private class FurnitureGlow {
             val toEye = eye?.minus(world)
             val offset = if (toEye != null && toEye.length() > .01f)
                 part.convertPositionFrom(world+toEye.normalize()*.002f,null)-center else Vector3.ZERO
+            if (!outlineOnly) {
             val layer = Entity().apply {
+                setName("navigationGlow")
                 components.set(TransformComponent())
                 place(offset.x,offset.y,offset.z)
                 components.set(ModelComponent(mesh, Array(source.materials.size.coerceAtLeast(1)) { glow }))
             }
             part.addChild(layer)
             layers.add(layer)
+            }
             val shell = Entity().apply {
+                setName("navigationGlow")
                 components.set(TransformComponent())
                 val scale = 1.035f
                 place(center.x*(1f-scale),center.y*(1f-scale),center.z*(1f-scale),scale)
@@ -144,18 +164,24 @@ private class FurnitureGlow {
         visit(holder)
     }
 
+    fun brightness(value: Float) {
+        layers.forEach { if (it.valid) { it.enabled = value > 0f; it.setOpacity(value) } }
+    }
+
     fun close() { show(null) }
 }
 
 /** Keep the same independent transforms and action targets when the baked daylight shell is replaced. */
 internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialViewContent, state:RoomFurnishing,
                                   record: RoomRecordPlayer, bounds: MutableMap<String,DecorBounds>,
-                                  hovered: () -> String?, focused: () -> String?, externalModel: (String) -> Entity?, eye: () -> Vector3?, choose:(String)->Boolean) {
+                                  hovered: () -> String?, focused: () -> String?, externalModel: (String) -> Entity?, eye: () -> Vector3?, discoverable: (String) -> Boolean, choose:(String)->Boolean) {
     val models=mutableMapOf<String,Entity>();shell.allNamedGroups(models)
     val loose=mutableListOf<Entity>()
     val targets=mutableListOf<Entity>()
     val last=mutableMapOf<String,DecorPose>()
     val glow = FurnitureGlow()
+    val destinationGlows = roomStations.associateWith { FurnitureGlow(outlineOnly = true) }
+    val shimmerStart = SystemClock.uptimeMillis()
     var muted: Entity? = null
     fun restoreHover() {
         muted?.takeIf { it.valid }?.components?.set(HoverEffectComponent())
@@ -172,7 +198,10 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
         val box = holder.getVisualBounds(holder, recursive=true, enabledOnly=false)
         val half = (box.max-box.min)*.5f
         bounds[piece.id] = DecorBounds(RoomSpot(box.center.x,box.center.y,box.center.z), RoomSpot(half.x,half.y,half.z))
-        mountMeshTargets(holder,piece,content,choose,targets)
+        if (piece.id == "piggy-bank") {
+            holder.makeTappable(Vector3(piece.width, piece.height, piece.depth), piece.height * .5f)
+            registerFurnitureAction(content, holder, piece) { choose(piece.id) }
+        } else mountMeshTargets(holder,piece,content,choose,targets)
     }
     val visibility=mutableMapOf<String,Boolean>()
     try {
@@ -184,6 +213,11 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
             holder.addChild(turntable)
 
         }
+        val bank = Entity.loadSuspend("asset://furniture/piggy-bank.glb")
+        if (!shell.valid || !root.valid) { bank.releaseScene(); return }
+        root.addChild(bank)
+        loose.add(bank)
+        models["piggy-bank"] = bank
         for ((id,holder) in models) state.pieces[id]?.let { prepare(holder,it) }
         val deck=mutableListOf<Entity>()
         fun descendants(entity: Entity) { deck.add(entity); entity.getChildren().forEach(::descendants) }
@@ -199,7 +233,7 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
             }
             lastTick = now
             val carried=state.carrying
-            val active=state.placedIds.toMutableSet().apply { carried?.let(::add) }
+            val active=state.placedIds.toSet()
             for(id in active) {
                 if(id=="machine") continue
                 val piece=state.pieces.getValue(id)
@@ -232,6 +266,15 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
             }
             val over = hovered()?.takeUnless { it == focus }?.let { models[it] ?: externalModel(it) }
             glow.show(over?.takeIf { it.valid && it.enabled }, eye())
+            val phase = ((now - shimmerStart) % 10_000L) / 1000f
+            val brightness = if (phase < 2f)
+                (kotlin.math.sin(phase * Math.PI / 2).toFloat() * .72f) else 0f
+            for ((id, hint) in destinationGlows) {
+                val model = (models[id] ?: externalModel(id))?.takeIf { it.valid && it.enabled }
+                // Only outline the silhouette; never duplicate the solid surface glow.
+                hint.show(if (brightness > 0f && discoverable(id) && model !== over) model else null, eye())
+                hint.brightness(brightness)
+            }
             delay(32)
         }
     } finally {
@@ -239,6 +282,7 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
         // Destroying the shell alone does not unregister these independently published targets.
         restoreHover()
         glow.close()
+        destinationGlows.values.forEach { it.close() }
         bounds.clear()
         targets.forEach { it.releaseScene() }
         loose.forEach { it.releaseScene() }

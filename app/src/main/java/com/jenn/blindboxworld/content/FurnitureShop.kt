@@ -34,7 +34,7 @@ private val brass = Color(0xFFECC78C) // design-style: fixed-figma-color room li
 private val controlGlass = Color(0xA5404848) // design-style: fixed-figma-color room library screenshot, tab fill
 private val darkInk = Color(0xFF373834) // design-style: fixed-figma-color room library screenshot, selected tab
 private val panelColors = listOf(Color(0xEE494C47), Color(0xF02A2F31)) // design-style: fixed-figma-color room library screenshot, panel gradient
-private val itemBackground = Color(0xFFFFFFFF).copy(alpha = .1f) // design-style: fixed-figma-color user-approved 10% white item surface.
+private val itemBackground = Color(0xFFFFFFFF).copy(alpha = .5f) // design-style: fixed-figma-color user-approved 50% white item surface.
 private val lockedBadge = Color(0xC7393C3C) // design-style: fixed-figma-color room library screenshot, locked caption
 private val actionBadge = Color(0xF6222828) // design-style: fixed-figma-color room library screenshot, action caption
 
@@ -79,13 +79,13 @@ internal fun RoomLibrary(
     var swapError by remember(furnishing.swapSource) { mutableStateOf(false) }
     var itemNotice by remember { mutableStateOf<String?>(null) }
     var page by remember(section) { mutableIntStateOf(0) }
-    val decor = remember(furnishing, section, swapping, furnishing.storedArtwork) {
+    val decor = remember(furnishing, section, swapping, furnishing.storedPieces, furnishing.sold) {
         when (section) {
-            LibrarySection.FURNITURE -> furnishing.catalogue.filter { it.category != "frame" }
+            LibrarySection.FURNITURE -> furnishing.catalogue.filter { it.category != "frame" } + loftPieces.filter { it.id in furnishing.sold && !it.wall } + furnishing.storedPieces.filterNot { it.wall }
             LibrarySection.ART -> if (swapping) {
                 (furnishing.artworks + furnishing.storedArtwork + furnishing.catalogue.filter { it.category == "frame" && furnishing.own(it.id) })
                     .filterNot { it.id == furnishing.swapSource }.sortedBy { !furnishing.own(it.id) }
-            } else furnishing.catalogue.filter { it.category == "frame" } + furnishing.artworks + furnishing.storedArtwork
+            } else furnishing.catalogue.filter { it.category == "frame" } + furnishing.artworks + furnishing.storedArtwork + loftPieces.filter { it.wall && it.id in furnishing.sold }
             LibrarySection.ACCESSORIES -> emptyList()
         }
     }
@@ -142,22 +142,22 @@ internal fun RoomLibrary(
                         } else {
                             val item = decor[index]
                             val owned = furnishing.own(item.id)
-                            val painting = item.category == "art"
-                            val locked = !owned && (painting || balance < item.price)
+                            val painting = item.category == "art" && item.id !in furnishing.sold
+                            val locked = !owned && (painting || balance < furnishing.buyPrice(item))
                             val label = when {
                                 locked && painting -> "Locked · Win world"
-                                locked -> "Locked · ${item.price} coins"
+                                locked -> "Locked · ${furnishing.buyPrice(item)} coins"
                                 swapping -> "Swap here"
                                 item.id in furnishing.saved -> "Move item"
                                 owned && painting -> "Hang painting"
                                 owned && item.category == "frame" -> "Hang frame"
                                 owned -> "Place item"
-                                else -> "Buy · ${item.price} coins"
+                                else -> "Buy · ${furnishing.buyPrice(item)} coins"
                             }
                             LibraryTile(item.title, item.thumbnail, label, locked, cell,
                                 onClick = {
                                     if (locked) itemNotice = if (painting) "Win this world to unlock its painting."
-                                        else "${item.title}: needs ${item.price} coins. You have $balance (${item.price - balance} more needed)."
+                                        else "${item.title}: needs ${furnishing.buyPrice(item)} coins. You have $balance (${furnishing.buyPrice(item) - balance} more needed)."
                                     else { itemNotice = null; if (swapping) swapError = !furnishing.swapArt(item.id) else onBuy(item.id) }
                                 })
                         }
@@ -184,12 +184,12 @@ private fun LibraryTile(
         .semantics(mergeDescendants = true) { contentDescription = "$title, $label" }
         .padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (thumbnail == 0) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Text("Loft original", color = paper, fontSize = 18.sp)
+            Text("Loft original", color = darkInk, fontSize = 18.sp)
         } else Image(painterResource(thumbnail), null, modifier = Modifier.fillMaxWidth().weight(1f)
             .alpha(if (locked) .70f else 1f), contentScale = ContentScale.Fit)
         Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
             Text(title, fontSize = 15.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
-                color = paper, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = darkInk, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.fillMaxWidth().height(28.dp).background(if (locked) lockedBadge else actionBadge,
             RoundedCornerShape(100.dp)), contentAlignment = Alignment.Center) {

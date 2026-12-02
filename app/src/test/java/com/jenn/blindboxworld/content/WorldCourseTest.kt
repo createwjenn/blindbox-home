@@ -18,7 +18,7 @@ class WorldCourseTest {
                 if (row[3].isJsonNull) Float.NaN else row[3].asFloat, IntArray(4) { row[4 + it].asInt })
         }
         return WorldTerrain(graph["cell"].asFloat, nodes, graph["pickups"].asJsonArray.map { it.asInt },
-            graph["runSpeed"].asFloat)
+            graph["runSpeed"].asFloat, graph["spawnIndex"]?.asInt ?: 0)
     }
 
     private fun route(terrain: WorldTerrain, from: Int, targets: Set<Int>): List<Int> {
@@ -304,13 +304,13 @@ class WorldCourseTest {
         assertTrue("Wall slide along the clear lane", map.fitsFootprint(0, .92f, .5f))
     }
 
-    @Test fun rewardStepsIncludeTheExactThreshold() {
-        assertEquals(10, worldRewardCoins(0L))
-        for (step in 0..8) {
-            val limit = PAINTING_TIME_MS + step * 10_000L
-            assertEquals(10 - step, worldRewardCoins(limit))
-            assertEquals(9 - step, worldRewardCoins(limit + 1))
+    @Test fun rewardThresholdsAndPaintingCutoff() {
+        for ((time, coins) in listOf(0L to 30, 60_000L to 30, 60_001L to 20,
+            119_999L to 20, 120_000L to 15, 180_000L to 15, 180_001L to 10,
+            300_000L to 10, 300_001L to 6, Long.MAX_VALUE to 6)) {
+            assertEquals(coins, worldRewardCoins(time))
         }
-        assertEquals(1, worldRewardCoins(Long.MAX_VALUE))
+        assertTrue(earnsPainting(89_999))
+        assertFalse(earnsPainting(90_000))
     }
 }

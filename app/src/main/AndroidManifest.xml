@@ -45,7 +45,7 @@
              -->
             <meta-data
                 android:name="pico.spatial.stage.style"
-                android:value="3" />
+                android:value="2" />
 
             <!-- The immersion of a Progressive Stage at launch, only works when stage style is Progressive, range [0, 100], default value is 50 -->
             <meta-data
@@ -55,7 +55,7 @@
             <!-- The minimum immersion of a Progressive Stage that the user can adjust to, only works when stage style is Progressive, range [0, 100], default value is 0 -->
             <meta-data
                 android:name="pico.spatial.stage.immersion_min"
-                android:value="100" />
+                android:value="0" />
 
             <!-- The maximum immersion of a Progressive Stage that the user can adjust to, only works when stage style is Progressive, range [0, 100], default value is 100 -->
             <meta-data

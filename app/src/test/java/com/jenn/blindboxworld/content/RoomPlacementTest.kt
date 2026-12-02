@@ -69,11 +69,12 @@ class RoomPlacementTest {
         assertNull(wallPose(eye, .2f, 1f, 0f, .04f))
     }
 
-    @Test fun previewAndCommittedRoomUseTheSamePaintingAndFurnitureTransforms() {
-        val storage = mutableMapOf<String, String>()
+    @Test fun stationaryOptionsRespectOwnershipProtectionAndPersistOnlyOnConfirmation() {
+        val storage = mutableMapOf<String, Any?>()
         val editor = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { self, method, args ->
             when (method.name) {
-                "putString" -> { storage[args[0] as String] = args[1] as String; self }
+                "putString", "putInt", "putStringSet" -> { storage[args[0] as String] = args[1]; self }
+                "remove" -> { storage.remove(args[0]); self }
                 "apply" -> null
                 else -> error("Unexpected editor call ${method.name}")
             }
@@ -81,41 +82,70 @@ class RoomPlacementTest {
         val preferences = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
             when (method.name) {
                 "getString" -> storage[args[0]] ?: args[1]
-                "getStringSet" -> args[1]
+                "getStringSet", "getInt" -> storage[args[0]] ?: args[1]
+                "contains" -> storage.containsKey(args[0])
                 "edit" -> editor
                 else -> error("Unexpected preference call ${method.name}")
             }
         } as SharedPreferences
         val room = RoomFurnishing(emptyList(), preferences)
+        val bank = room.pieces.getValue("piggy-bank")
+        val table = room.surfaces().first { it.id == "coffee-table" }
+        assertFalse(room.fitsAt(bank, DecorPose(RoomSpot(table.x.endInclusive, table.y, -.32f),
+            support = table.id), bank.id))
+        assertFalse(room.fitsAt(bank, DecorPose(RoomSpot(4.21f, .002f, 0f)), bank.id))
         val machinePose = room.pose("machine")
         room.begin("machine")
         assertNull(room.carrying)
         room.buyOrCarry("machine", 9) { fail("The fixed machine must never cost coins to inspect") }
         assertNull(room.carrying)
         assertEquals(machinePose, room.pose("machine"))
-        val eye = RoomSpot(0f,1.8f,0f)
-        fun place(id: String, dx: Float, dy: Float, dz: Float): DecorPose {
+        for (id in listOf("stand","record-player","piggy-bank")) {
             room.begin(id)
-            room.updateAim(eye, dx, dy, dz)
-            val preview = room.visualPose(id)
-            assertTrue(room.visibleAtAim(id))
-            assertEquals(requireNotNull(room.target).pose, preview)
-            assertTrue(room.putDown())
-            assertEquals(preview, room.visualPose(id))
-            assertEquals(preview, RoomFurnishing(emptyList(), preferences).pose(id))
-            return preview
+            assertNull(room.carrying)
+            assertFalse(room.sell(id,10,emptySet()) { fail() })
         }
-        val frame = place("unboxing-print", 0f,0f,1f)
-        assertEquals(180f, frame.yaw, .001f)
-        assertEquals(4.39f - .02f, frame.at.z, .001f)
-        val stand = place("stand", -.9f,-1.798f,.5f)
-        assertEquals(.002f, stand.at.y, .001f)
-        room.begin("unboxing-print")
-        room.updateAim(eye, -1f,0f,0f)
-        assertFalse(room.visibleAtAim("unboxing-print"))
-        assertFalse(room.putDown())
-        room.cancel()
-        assertEquals(frame, room.visualPose("unboxing-print"))
+        for (piece in loftPieces.filter { it.movable }) {
+            assertEquals(piece.id,3,room.placementOptions(piece.id,emptyList()).size)
+        }
+        for (id in listOf("chair","coffee-table","dining-table")) {
+            val options = room.placementOptions(id,emptyList())
+            for (i in options.indices) for (j in 0 until i) {
+                val a = options[i].at
+                val b = options[j].at
+                assertTrue(id,kotlin.math.hypot(a.x-b.x,a.z-b.z) >= 2f)
+            }
+        }
+        val lampOptions = room.placementOptions("mushroom",emptyList())
+        assertEquals(3,lampOptions.map { it.support }.filter { it.isNotEmpty() }.distinct().size)
+        val originalBank = room.spot("piggy-bank")
+        for (id in listOf("unboxing-print","sofa","mushroom","coffee-table")) {
+            val before = room.pose(id)
+            room.begin(id)
+            val options = room.placementOptions(id, emptyList())
+            assertEquals(id,3,options.size)
+            assertEquals(before,room.visualPose(id))
+            assertFalse(room.putDown())
+            if (id == "sofa") assertTrue(options.all { it.support.isEmpty() })
+            assertTrue(room.selectOption(id,options.last(),emptyList()))
+            assertTrue(room.putDown())
+            assertEquals(options.last(),RoomFurnishing(emptyList(),preferences).pose(id))
+        }
+        assertEquals(originalBank,room.spot("piggy-bank"))
+        assertTrue(room.needsBase("piggy-bank"))
+        var balance = 10
+        assertTrue(room.sell("mushroom",balance,emptySet()) { balance=it })
+        assertEquals(13,balance)
+        assertFalse(room.sell("mushroom",balance,emptySet()) { fail() })
+        val restored = RoomFurnishing(emptyList(),preferences)
+        assertFalse(restored.own("mushroom"))
+        restored.buyOrCarry("mushroom",balance) { balance=it }
+        assertEquals(7,balance)
+        assertFalse(restored.visibleAtAim("mushroom"))
+        val slot = restored.placementOptions("mushroom",emptyList()).first()
+        assertTrue(restored.selectOption("mushroom",slot,emptyList()))
+        assertTrue(restored.putDown())
+        assertTrue(restored.visibleAtAim("mushroom"))
     }
 
     @Test fun arbitraryDraggedPositionsStayInsideAndSurviveReload() {
