@@ -693,7 +693,10 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
     key(scene, if (scene == Scene.WORLD) figure else null) {
         val exhibit = displayed
         val placedModels = remember { mutableMapOf<String, Entity>() }
-        val loadMarker = "loadingOriginalWorld/$figure"
+        // The tiled performance renderer has a different GPU budget than the
+        // experimental single-draw beach. Track failures per renderer.
+        val scanProfile = if (figure == "bananito") "bananito-original-spz" else figure
+        val loadMarker = "loadingOriginalWorld/$scanProfile"
         var markedWorldLoad by remember { mutableStateOf(false) }
         var sceneDisposed by remember { mutableStateOf(false) }
         var ownedScene by remember { mutableStateOf<Entity?>(null) }
@@ -707,7 +710,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         var floorTarget by remember { mutableStateOf<Entity?>(null) }
         var panelContact by remember { mutableStateOf<FloorPoint?>(null) }
         var floorHoverPanel by remember { mutableStateOf<Entity?>(null) }
-        var hoverMarker by remember { mutableStateOf<Entity?>(null) }
         var lastHoverEvent by remember { mutableStateOf(0L) }
         var mouseInside by remember { mutableStateOf(false) }
         var mouseAim by remember { mutableStateOf<Vector3?>(null) }
@@ -1046,6 +1048,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
 
         fun enterWorld(id: String) {
             if (id !in owned) return
+            WorldVerification.reset()
             inspecting = null
             furnishing.selected=null
             go(Room.WORLD, id) { figure = id; caught = emptySet(); round.reset() }
@@ -1103,7 +1106,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             refs.sparks.filterNotNull().forEach { it.enabled = true }
             courtyard?.place(0f, 0f, 0f)
             terrain?.actorStart?.let { p ->
-                worldActor?.place(p.x, p.y, p.z, ACTOR_HEIGHT / infoOf(figure).actorRigHeight)
+                val info = infoOf(figure)
+                sticks.orbitYaw = info.spawnOrbit
+                worldActor?.place(p.x, p.y, p.z, ACTOR_HEIGHT / info.actorRigHeight, yaw = info.spawnFacing)
             }
             roundId++
         }
@@ -1127,6 +1132,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 override fun onReceive(c: Context, i: android.content.Intent) {
                     when (i.getStringExtra("cmd")) {
                         "verify-curtain" -> { refs.curtain?.let { it.setOpacity(1f); it.enabled=i.getBooleanExtra("visible",true) } }
+                        "open-owned-world" -> i.getStringExtra("figure")?.let(::enterWorld)
                         "verify-world" -> {
                             val id = i.getStringExtra("figure") ?: return
                             if (id !in FIGURE_IDS) return
@@ -1171,6 +1177,19 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         // pointer nodes here detaches its native scene while the remembered entity owners survive.
         val floorHover = remember { GroundHover() }
         val displayedGazeFloor = remember(scene) { GroundHover() }
+        var floorPinch by remember { mutableStateOf<FloorPoint?>(null) }
+        var floorPinchStart by remember { mutableStateOf(0L) }
+        fun beginFloorPinch(at: FloorPoint?) {
+            floorPinch = at
+            floorPinchStart = SystemClock.uptimeMillis()
+        }
+        fun chosenHeading(at: FloorPoint): Float? {
+            val start = floorPinch ?: return null
+            if (start.distanceTo(at)>.15f || SystemClock.uptimeMillis()-floorPinchStart < 420) return null
+            val end = displayedGazeFloor.current()?.hit ?: return null
+            if (hypot(end.x-at.x,end.z-at.z)<.25f) return null
+            return Math.toDegrees(atan2(at.x-end.x,at.z-end.z).toDouble()).toFloat()
+        }
         var groundPress by remember(scene) { mutableStateOf<GroundPress?>(null) }
         fun groundPressAt(p: Vector3): GroundPress? {
             val surface = (if (scene == Scene.WORLD) walkSurface else refs.root) ?: return null
@@ -1187,9 +1206,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         }
 
         fun updateGroundHover() {
-            val marker = hoverMarker ?: return
             if (!ready.value || movingItem) {
-                if (marker.enabled) marker.enabled = false
                 floorHover.clear()
                 hoveredDecor = null
                 return
@@ -1226,13 +1243,11 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val through = if (panelPoint != null) Vector3(panelPoint.x,.018f,panelPoint.z)
                         else localHit ?: mouse ?: surface.convertPositionFrom(eye + dir, null)
                     if (floor != null && RoomFloor.isWalkable(floor)) {
-                        val target = Vector3(floor.x,.048f,floor.z)
                         floorHover.show(GroundPress(localEye, Vector3(floor.x, when {
                             panelPoint != null -> .018f
                             localHit != null || mouse != null -> through.y
                             else -> 0f
                         }, floor.z)))
-                        marker.components[TransformComponent::class.java]?.setPosition(target)
                         visible = true
                     }
                 } else if (hit != null) {
@@ -1243,7 +1258,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                         val goal = worldDestination?.target(press, margin)
                         if (goal != null) {
                             floorHover.show(press)
-                            terrain?.placeRing(marker, goal)
                             visible = true
                         }
                     }
@@ -1251,7 +1265,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             }
             hoveredDecor = aimedDecor
             if (!visible) floorHover.clear()
-            if (marker.enabled != visible) marker.enabled = visible
         }
         val currentHoverUpdate by rememberUpdatedState(::updateGroundHover)
         val mouseHover = Modifier.pointerInput(scene, placing, furnishing.carrying) {
@@ -1305,7 +1318,12 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
 
         fun walkOnFloor(point: FloorPoint) {
             if (!canNavigate() || movingItem || !RoomFloor.isWalkable(point)) return
-            if (roomMotion.walkTo(point.x,point.z)) {
+            val heading = chosenHeading(point)
+            val focus = heading?.let {
+                val (dx,dz) = rotY(0f,-1f,it)
+                RoomSpot(point.x+dx,0f,point.z+dz)
+            }
+            if (roomMotion.walkTo(point.x,point.z,heading,focus)) {
                 pendingDecor = null
                 furnishing.selected = null
                 inspecting = null
@@ -1491,25 +1509,26 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             }
             if (scene == Scene.WORLD) {
                 keyPanel("gameMenu") {
-                    ActionCard(280) {
-                        GameClock(round, caught.size, WORLD_PICKUPS)
-                        CardAction("Return to room") { backToRoom() }
-                        CardAction("Restart", action = ::restart)
-
-                    }
+                    CharacterStatusCard(round,caught.size,WORLD_PICKUPS,sticks.actorMoving.value,
+                        onReturn = { backToRoom() }, onRestart = ::restart)
                 }
-                keyPanel("orbitHandle") { WorldOrbitHandle(sticks) }
                 keyPanel("worldModal") {
                     when (round.phase) {
                         RoundPhase.INTRO -> WorldWelcome(figure, round::play) { backToRoom() }
-                        RoundPhase.FINISHED -> WorldResult(round, figure, figure in paintingWins || figure in worldPaintings,
+                        RoundPhase.FINISHED -> androidx.compose.animation.AnimatedVisibility(
+                            visibleState = remember(roundId) {
+                                androidx.compose.animation.core.MutableTransitionState(false).apply { targetState=true }
+                            },
+                            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(420)) +
+                                androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(420),initialScale=.96f)
+                        ) { WorldResult(round, figure, figure in paintingWins || figure in worldPaintings,
                             collected = figure in worldPaintings, claim = {
                                 if (!round.preview && figure in paintingWins && figure !in worldPaintings) {
                                     worldPaintings = worldPaintings + figure
                                     prefs.edit().putStringSet("worldPaintings", worldPaintings).apply()
                                     buzz()
                                 }
-                            }, restart = ::restart, back = { backToRoom() })
+                            }, restart = ::restart, back = { backToRoom() }) }
                         else -> Unit
                     }
                 }
@@ -1668,7 +1687,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                             mouseAim = null
                         }
                         currentHoverUpdate()
-                    }, { displayedGazeFloor.current()?.hit?.let { FloorPoint(it.x, it.z) } }, ::tapFloorPanel)
+                    }, { displayedGazeFloor.current()?.hit?.let { FloorPoint(it.x, it.z) } }, ::beginFloorPinch, ::tapFloorPanel)
                 }
                 keyPanel("exitDoor") {
                     Box(Modifier.width(160.dp)) {
@@ -1744,9 +1763,12 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             entry.reached(10)
             when (scene) {
                 Scene.WORLD -> {
-                    val horizon = Entity.loadSuspend("asset://worlds/$figure/horizon.glb")
-                    content.addEntity(horizon)
-                    worldSkyEntity = horizon
+                    val originalBeach = figure == "bananito"
+                    if (!originalBeach) {
+                        val horizon = Entity.loadSuspend("asset://worlds/$figure/horizon.glb")
+                        content.addEntity(horizon)
+                        worldSkyEntity = horizon
+                    }
                     val info = infoOf(figure)
                     val floor = WorldTerrain.load(context, figure)
                     terrain = floor
@@ -1759,7 +1781,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     world.place(origin.x, origin.y, origin.z, WORLD_SCALE)
                     scenery.addChild(world)
                     roomContent = content
-                    hoverMarker = groundRing(.082f, dashed = true).also(world::addChild)
                     walkSurface = world
                     floor.mountPickSurface(world)
                     worldDestination = WorldDestination(floor, world)
@@ -1771,7 +1792,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val interrupted = prefs.getBoolean(loadMarker, false)
                     // This headset's GPU watchdog terminated the full Strawberlina scan.
                     // Remember other interrupted uploads so reopening a world stays safe.
-                    val safeKey = "useHeadsetScan/$figure"
+                    val safeKey = "useHeadsetScan/$scanProfile"
                     if (interrupted) prefs.edit().putBoolean(safeKey, true).apply()
                     val fullDetail = figure != "strawberlina" && !interrupted &&
                         !prefs.getBoolean(safeKey, false) && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1779,13 +1800,15 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     }
                     markedWorldLoad = fullDetail || interrupted
                     val scanFolder = if (fullDetail) scans else "$scans/headset"
-                    Log.i("WorldVerification", "Loading $figure from $scanFolder")
-                    for (section in 0 until info.sections) {
-                        val scan = Entity.loadSuspend("asset://$scanFolder/section-$section.spz")
-                        scan.setSplatPerformanceMode(true)
+                    val scanFiles = if (originalBeach) listOf("$folder/sand-clean.spz")
+                        else List(info.sections) { "$scanFolder/section-$it.spz" }
+                    Log.i("WorldVerification", "Loading $figure from ${scanFiles.first()} (${scanFiles.size} assets)")
+                    for ((section, path) in scanFiles.withIndex()) {
+                        val scan = Entity.loadSuspend("asset://$path")
+                        scan.setSplatPerformanceMode(!originalBeach)
                         world.addChild(scan)
                         repeat(if (fullDetail) 8 else 1) { withFrameNanos { } }
-                        entry.reached(25 + 40 * (section + 1) / info.sections)
+                        entry.reached(25 + 40 * (section + 1) / scanFiles.size)
                     }
                     entry.reached(66)
                     if (hasRippleWater(figure)) rippleWorld = world
@@ -1794,7 +1817,8 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val toy = loadProp(if (isTung) "asset://tung-walking.glb" else "asset://$folder/actor.glb")
                     worldWearables = WorldWearables.attach(context, toy, figure, equippedAccessories[figure].orEmpty())
                     val start = floor.actorStart
-                    toy.place(start.x, start.y, start.z, ACTOR_HEIGHT / info.actorRigHeight)
+                    sticks.orbitYaw = info.spawnOrbit
+                    toy.place(start.x, start.y, start.z, ACTOR_HEIGHT / info.actorRigHeight, yaw = info.spawnFacing)
                     scenery.addChild(toy)
                     worldActor = toy
                     entry.reached(80)
@@ -1833,12 +1857,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val panelWidth = converter.dpToLength(WORLD_PANEL_DP.dp, LengthUnit.Meters)
                     mount("worldModal", 0f, .025f, 1.45f / panelWidth)
                     val gameMenu = mount("gameMenu", .46f, .12f, 1.35f)
-                    panels.entity("orbitHandle")?.let { handle ->
-                        root.addChild(handle)
-                        handle.place(-.64f, 1.27f, -2.45f, .27f / converter.dpToLength(76.dp, LengthUnit.Meters))
-                        handle.enabled = false
-                        hudPanels["orbitHandle"] = handle
-                    }
                     worldHud.mount(content, gameMenu)
                 }
                 else -> {
@@ -1895,7 +1913,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val foreground = RoomHudForeground(overlay,root)
                     roomForeground = foreground
                     roomContent = content
-                    hoverMarker = Entity().apply { components.set(TransformComponent()) }.also(root::addChild)
                     destinationMarker = Entity().apply { components.set(TransformComponent()) }.also(root::addChild)
                     floorHoverPanel = panels.entity("walkableFloorHover")?.also { panel ->
                         root.addChild(panel)
@@ -2577,7 +2594,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 val visible = if (id == "worldModal") intro || round.phase == RoundPhase.FINISHED
                     else round.phase == RoundPhase.PLAYING
                 entity.enabled = visible
-                val parent = if (id == "orbitHandle") refs.root ?: overlay else courtyard ?: overlay
+                val parent = courtyard ?: overlay
                 if (visible && entity.getParent() != parent) parent.addChild(entity)
                 if (!visible && entity.getParent() != null) entity.removeFromParent()
             }
@@ -2596,25 +2613,54 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         LaunchedEffect(rippleWorld) {
             rippleWorld?.let { animateWorldWater(it, context, figure, swimWake) }
         }
+        val canPointTurn by rememberUpdatedState(!entry.active && !movingItem &&
+            (if (scene == Scene.WORLD) round.phase == RoundPhase.PLAYING
+             else canNavigate()))
         LaunchedEffect(ready.value, refs.root) {
             val root = refs.root ?: return@LaunchedEffect
             if (!ready.value) return@LaunchedEffect
             val target = GazeTarget(root)
+            val guide = if(scene == Scene.HOME) FloorGuide().also { root.addChild(it.entity) } else null
+            val turnLatch = PointTurnLatch()
+            var previous = withFrameNanos { it }
             try {
-                while (true) androidx.compose.runtime.withFrameNanos {
+                while (true) androidx.compose.runtime.withFrameNanos { frame ->
+                    val dt=((frame-previous)*1e-9f).coerceIn(0f,.05f)
+                    previous=frame
                     val contact = target.update(placementPointer.gazeRay(), hmd?.latestData?.hmdPose,
                         scene == Scene.HOME, !entry.active, walkSurface)
                     if (contact == null) displayedGazeFloor.clear() else displayedGazeFloor.show(contact)
+                    val held = floorPinch
+                    val yaw = held?.let(::chosenHeading)
+                    guide?.direction(held?.takeIf { yaw != null && !movingItem },yaw ?: 0f)
+                    val head = hmd?.latestData?.hmdPose
+                    val allowTurn = canPointTurn && floorPinch == null
+                    val side = turnLatch.sample(if (allowTurn && head != null) placementPointer.pointingSide(head) else 0,
+                        SystemClock.uptimeMillis())
+                    placementPointer.turnCue = side
+                    if (scene == Scene.WORLD) sticks.orbitYaw += side*POINT_TURN_RATE*dt
+                    else roomMotion.handTurn = side
                 }
             } finally {
+                placementPointer.turnCue=0
+                roomMotion.handTurn=0
                 displayedGazeFloor.clear()
+                guide?.entity?.releaseScene()
                 target.dispose()
             }
         }
+        LaunchedEffect(ready.value, hud, courtyard, scene) {
+            val headLayer = hud ?: return@LaunchedEffect
+            val frame = (if(scene == Scene.WORLD) courtyard else refs.root) ?: return@LaunchedEffect
+            if (ready.value) motionVignette(headLayer, frame, moving = {
+                if (scene == Scene.WORLD) sticks.actorMoving.value || sticks.cameraOrbitMoving
+                else roomMotion.isNavigating || !roomMotion.framingTurnComplete
+            }) { placementPointer.turnCue }
+        }
         // Tracked hands, gaze and camera motion have fresh poses on the display clock.
-        LaunchedEffect(ready.value, hoverMarker, movingItem) {
+        LaunchedEffect(ready.value, movingItem) {
             currentHoverUpdate()
-            if (ready.value && hoverMarker != null && !movingItem) {
+            if (ready.value && !movingItem) {
                 while (true) androidx.compose.runtime.withFrameNanos { currentHoverUpdate() }
             }
         }
@@ -2632,7 +2678,11 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                             val root = refs.root ?: return@let
                             val anchorHeight = if (playing) ACTOR_HEIGHT else ACTOR_HEIGHT * .45f
                             val focus = garden.convertPositionTo(actor.pos() + Vector3(0f, anchorHeight, 0f), root)
-                            val offset = if (playing) Vector3(0f, .46f, 0f) else Vector3(0f, .20f, .35f)
+                            val offset = when (round.phase) {
+                                RoundPhase.INTRO -> Vector3(.96f, .20f, -.46f)
+                                RoundPhase.PLAYING -> Vector3(0f, .46f, 0f)
+                                else -> Vector3(0f, .20f, .35f)
+                            }
                             val position = garden.convertPositionFrom(focus + offset, root)
                             val width = if (playing) 280 else if (round.phase == RoundPhase.INTRO) 520 else WORLD_PANEL_DP
                             panel.place(position.x, position.y, position.z, (if (playing) .68f else 1.20f) /
@@ -2668,7 +2718,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             val garden = courtyard ?: return@LaunchedEffect
             val actor = worldActor ?: return@LaunchedEffect
             if (ready.value) followWorldActor(root, garden, actor, terrain ?: return@LaunchedEffect, { hmd?.latestData?.hmdPose },
-                sticks) { worldDestination?.walker }
+                sticks, guardBeachEdge = figure == "bananito") { worldDestination?.walker }
         }
         if (scene == Scene.WORLD) LaunchedEffect(ready.value) {
             if (!ready.value) return@LaunchedEffect

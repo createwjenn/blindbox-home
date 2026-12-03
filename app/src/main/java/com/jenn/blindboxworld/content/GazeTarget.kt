@@ -40,14 +40,31 @@ internal class GazeTarget(private val root: Entity) {
         enabled = false
     }
 
+    private var filtered: Vector3? = null
+    private var lastSample = 0L
+
     fun dispose() { if (entity.valid) entity.releaseScene() }
 
     /** Return the rendered ground contact in the same coordinate space used by navigation. */
     fun update(ray: Pair<Vector3, Vector3>?, head: HMDPose?, roomFloor: Boolean, visible: Boolean,
                walkSurface: Entity? = null): GroundPress? {
-        entity.enabled = false
-        if (!visible || ray == null || head == null) return null
-        val (eye, direction) = ray
+        if (!visible || ray == null || head == null) {
+            entity.enabled = false
+            filtered = null
+            return null
+        }
+        val (eye, raw) = ray
+        val now = System.nanoTime()
+        val dt = (now-lastSample)*1e-9f
+        val old = filtered
+        val direction = if (old == null || dt !in 0f.. .12f) raw else {
+            val offset = raw-old
+            val error = offset.length()
+            val rate = if (error > .14f) 32f else 10f
+            if (error < .0035f) old else (old+offset*(1f-exp(-rate*dt))).normalize()
+        }
+        filtered = direction
+        lastSample = now
         val hit = root.scene?.rayCast(eye, direction, 30f, CollisionCastHitMode.NEAREST,
             CollisionGroup(CollisionGroup.COLLISION_GROUP_ALL))?.results?.firstOrNull()
         val localEye = root.convertPositionFrom(eye, null)
@@ -62,7 +79,7 @@ internal class GazeTarget(private val root: Entity) {
         val at = point ?: (localEye + d * 2f)
         val delta = at - localEye
         val distance = sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z)
-        if (distance < .05f) return null
+        if (distance < .05f) { entity.enabled=false; return null }
         val ground = point != null && ((roomFloor && at.y < .08f) || hit?.entity?.tagged("walkSurface") != null)
         val size = (distance / 2f).coerceIn(.5f, 2.5f)
         if (ground) entity.place(at.x, at.y + .012f, at.z, size, pitch = -90f)

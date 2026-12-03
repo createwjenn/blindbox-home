@@ -106,6 +106,17 @@ class StationApproachTest {
         }
     }
 
+    @Test fun deliberateSidePointTurnsWhileHeldAndStopsImmediatelyOnReleaseOrReversal() {
+        val latch = PointTurnLatch()
+        assertEquals(0,latch.sample(-1,1000))
+        assertEquals(0,latch.sample(-1,1100))
+        assertEquals(-1,latch.sample(-1,1200))
+        assertEquals(-1,latch.sample(-1,2200))
+        assertEquals(0,latch.sample(1,2250))
+        assertEquals(1,latch.sample(1,2450))
+        assertEquals(0,latch.sample(0,2451))
+    }
+
     @Test fun shopCentersOnArrivalEvenAfterTheWearerLooksSidewaysDuringTravel() {
         val m = RoomMotion()
         val view = requireNotNull(shortcutView("shop", DecorPose(CornerShop.at,CornerShop.yaw)))

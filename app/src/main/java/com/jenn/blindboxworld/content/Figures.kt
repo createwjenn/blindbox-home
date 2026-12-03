@@ -15,13 +15,16 @@ data class FigureInfo(
     val id: String, val rarity: Rarity, val sections: Int, val actorRigHeight: Float,
     val collectible: String, val swimNeckHeight: Float? = null,
 ) {
+    // The deck opens onto the beach to the west of Bananito's spawn.
+    val spawnFacing get() = if (id == "bananito") -98f else 0f
+    val spawnOrbit get() = 180f - spawnFacing
     val hasWater get() = swimNeckHeight != null
 }
 
 val FIGURES = listOf(
     FigureInfo("niu-lai", Rarity.COMMON, 2, .9745f, "pink flowers", .518f),
     FigureInfo("strawberlina", Rarity.COMMON, 4, .9797f, "strawberries"),
-    FigureInfo("bananito", Rarity.COMMON, 5, .9767f, "bananas", .625f),
+    FigureInfo("bananito", Rarity.COMMON, 5, .9767f, "bananas"),
     FigureInfo("tung-tung-tung", Rarity.RARE, 5, .8963f, "wood chunks", .481f),
     FigureInfo("tralalero-tralala", Rarity.RARE, 5, .8729f, "fish", .469f),
     FigureInfo("ballerina-capuccina", Rarity.COMMON, 3, .9792f, "coffee beans"),

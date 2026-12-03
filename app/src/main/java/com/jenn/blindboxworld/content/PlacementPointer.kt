@@ -20,6 +20,8 @@ import com.pico.spatial.tracking.body.BodyTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDPose
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandJoint.Index
 import kotlin.math.sqrt
 
 /** Tracks the active pointing hand or gaze for placement and ground navigation. */
@@ -106,6 +108,17 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
     fun gazeRay(): Pair<Vector3, Vector3>? =
         eyes.latestData?.eyePose?.let { aim(it.position, it.rotation) }
 
+    var turnCue = 0
+
+    fun pointingSide(head: HMDPose): Int {
+        val data = hand?.latestData ?: return 0
+        val rightAxis = head.rotation.rotateVector(Vector3(1f,0f,0f))
+        return combinedPointDirection(
+            lateralPointDirection(data.left, rightAxis),
+            lateralPointDirection(data.right, rightAxis)
+        )
+    }
+
     val hasTrackedAim: Boolean get() = hand?.latestData?.let {
         it.rightAim?.isReady == true || it.leftAim?.isReady == true
     } == true || eyes.latestData?.eyePose != null
@@ -156,6 +169,31 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
         return head.position to head.rotation.rotateVector(forward)
     }
 }
+
+/** The index direction is relative to the viewer, independent of which hand made the pose. */
+internal fun lateralPointDirection(hand: HandPose?, rightAxis: Vector3): Int {
+    if (hand == null) return 0
+    fun joint(index: Index) = hand.handJoints.firstOrNull { it.index == index }?.position
+    val palm = joint(Index.PALM) ?: return 0
+    val base = joint(Index.INDEX_PROXIMAL) ?: return 0
+    val tip = joint(Index.INDEX_TIP) ?: return 0
+    val index = tip - base
+    val length = index.length()
+    val reach = (tip - palm).length()
+    if (length !in .035f.. .14f || reach < (base - palm).length() + length * .45f) return 0
+    // The thumb can be upright. Only its actual contact with the index means a pinch.
+    if (joint(Index.THUMB_TIP)?.let { (it - tip).length() < length * .30f } == true) return 0
+    fun folded(finger: Index) = joint(finger)?.let { (it - palm).length() < reach * .80f } == true
+    if (!folded(Index.MIDDLE_TIP) || !(folded(Index.RING_TIP) || folded(Index.LITTLE_TIP))) return 0
+    val lateral = (index.x * rightAxis.x + index.y * rightAxis.y + index.z * rightAxis.z) / length
+    return when {
+        lateral > .68f -> 1
+        lateral < -.68f -> -1
+        else -> 0
+    }
+}
+
+internal fun combinedPointDirection(left: Int, right: Int) = (left + right).coerceIn(-1, 1)
 
 @Composable
 internal fun rememberPlacementPointer(placing: Boolean, motion: RoomMotion): PlacementPointer {

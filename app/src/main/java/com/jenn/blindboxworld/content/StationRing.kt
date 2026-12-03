@@ -64,9 +64,10 @@ internal const val FLOOR_PANEL_METERS = 8f
 /** Forward compositor contacts to the same 3D hit test used by tracked pointers. */
 @Composable
 internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, gazeFloor: () -> FloorPoint?,
-                               tap: (FloorPoint, FloorPoint?) -> Unit) {
+                               hold: (FloorPoint?) -> Unit, tap: (FloorPoint, FloorPoint?) -> Unit) {
     val currentGazeFloor by rememberUpdatedState(gazeFloor)
     val onHover by rememberUpdatedState(hover)
+    val onHold by rememberUpdatedState(hold)
     val onTap by rememberUpdatedState(tap)
     fun point(x: Float, y: Float) = FloorPoint((x - .5f) * FLOOR_PANEL_METERS, (y - .5f) * FLOOR_PANEL_METERS)
     DisposableEffect(Unit) { onDispose { onHover(null, false) } }
@@ -86,10 +87,13 @@ internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, gazeFloor
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val gazeAtPress = currentGazeFloor()
+                onHold(gazeAtPress)
                 down.consume()
-                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                up.consume()
-                onTap(point(up.position.x / size.width, up.position.y / size.height), gazeAtPress)
+                try {
+                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                    up.consume()
+                    onTap(point(up.position.x / size.width, up.position.y / size.height), gazeAtPress)
+                } finally { onHold(null) }
             }
         }) {
         drawRect(Color.White.copy(alpha = 1f / 255f))

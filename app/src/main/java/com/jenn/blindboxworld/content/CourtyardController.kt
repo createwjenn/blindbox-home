@@ -22,6 +22,8 @@ internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val tu
 
 internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListener {
     val keys = NavigationKeys()
+    val actorMoving = androidx.compose.runtime.mutableStateOf(false)
+    var cameraOrbitMoving = false
     var orbitYaw = 180f
     private val jump = java.util.concurrent.atomic.AtomicBoolean(false)
     private var aHeld = false
@@ -67,6 +69,15 @@ private fun Quat.horizontalHeading(): Float {
     return Math.toDegrees(atan2(-f.x, -f.z).toDouble()).toFloat()
 }
 
+/** A margin inside the headset view leaves room for the body and one movement frame.
+ * Use a narrower margin to resume so tracker noise cannot chatter at the edge. */
+internal fun canRunInView(chest: Vector3, wasRunningAllowed: Boolean): Boolean {
+    val depth = -chest.z
+    val horizontal = if (wasRunningAllowed) .70f else .55f
+    val vertical = if (wasRunningAllowed) .53f else .42f
+    return depth > .5f && abs(chest.x) < depth * horizontal && abs(chest.y) < depth * vertical
+}
+
 /** The character, scenery, pickups and water share the same capture frame. */
 internal suspend fun driveWorldActor(
     input: CourtyardInput, actor: Entity, terrain: WorldTerrain, destination: WorldDestination?, figure: FigureInfo,
@@ -79,14 +90,16 @@ internal suspend fun driveWorldActor(
     val neckDepth = figure.swimNeckHeight?.let { it * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE }
     val walker = WorldWalker(terrain, neckDepth)
     destination?.walker = walker
-    input.orbitYaw = 180f
+    input.orbitYaw = figure.spawnOrbit
     val replay = WorldRouteReplay(terrain)
     var swimTime = 0f
     var footY = walker.support
     var lift = 0f
     var velocity = 0f
-    var facing = 0f
+    var facing = figure.spawnFacing
     var turnReady = true
+    var inView = true
+    var lastMovement = 0L
     var currentMotion = ""
     try {
         // Bind the visible rig during the welcome countdown so play starts with controls ready.
@@ -127,7 +140,13 @@ internal suspend fun driveWorldActor(
             val strength = ((magnitude - .16f) / .84f).coerceIn(0f, 1f)
             val frameX = walker.x
             val frameZ = walker.z
-            if (dt > 0f && canDrive()) {
+            if (figure.id == "bananito" && canDrive() && !WorldVerification.route) {
+                inView = head?.let {
+                    val chest = garden.convertPositionTo(actor.pos() + Vector3(0f, ACTOR_HEIGHT * .5f, 0f), null)
+                    canRunInView(it.rotation.conjugate().rotateVector(chest - it.position), inView)
+                } ?: false
+            }
+            if (dt > 0f && canDrive() && (inView || WorldVerification.route)) {
                 if (WorldVerification.route) {
                     replay.advance(walker, dt) { index ->
                         Log.i("WorldVerification", "contact ${figure.id} index=$index cell=${walker.cellIndex}")
@@ -172,6 +191,8 @@ internal suspend fun driveWorldActor(
                 }
             }
             val moving = speed > .01f
+            if (moving || lift > 0f) lastMovement = now
+            input.actorMoving.value = moving || lift > 0f || now-lastMovement < 180_000_000L
             wake.x = walker.x
             wake.z = walker.z
             wake.level = terrain.cells[walker.cellIndex].water
@@ -218,6 +239,7 @@ internal suspend fun driveWorldActor(
             }
         }
     } finally {
+        input.actorMoving.value = false
         boundary.close()
         provider.removeControllerActionListener(input)
         provider.stop()

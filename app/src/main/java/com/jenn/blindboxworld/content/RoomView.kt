@@ -273,11 +273,13 @@ internal class RoomMotion {
 
     private fun clearSteps() { stepX = 0f; stepForward = 0f; stepTurn = 0f }
 
+    var handTurn = 0
+
     internal fun controls(dt: Float, enableTurn: Boolean): StickAxes {
         val axes = input.sample()
         val x = axis(axes.x)
         val forward = axis(axes.forward)
-        val turn = if (enableTurn) (axis(axes.turn) + axes.pan).coerceIn(-1f, 1f) else 0f
+        val turn = if (enableTurn) (axis(axes.turn) + axes.pan + handTurn*POINT_TURN_RATE/TURN_SPEED).coerceIn(-1f, 1f) else 0f
         val tilt = if (enableTurn) (axes.tilt + axis(input.zoomAxis)).coerceIn(-1f,1f) else 0f
         val zoom = 0f // The right stick controls view pitch in the room, not forward motion.
         val wheel = ViewZoom.advance(dt)
@@ -463,9 +465,9 @@ internal suspend fun navigateInterior(
 
 /** Orbit a ground-relative focus. Head tracking stays independent of the virtual camera. */
 internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain,
-                                      pose: () -> HMDPose?, input: CourtyardInput, walker: () -> WorldWalker?) {
+                                      pose: () -> HMDPose?, input: CourtyardInput, guardBeachEdge: Boolean, walker: () -> WorldWalker?) {
     val transform = garden.components[TransformComponent::class.java] ?: return
-    val pitch = EulerAngles(45f, 0f, 0f).toQuat()
+    val pitch = EulerAngles(if (guardBeachEdge) 38f else 45f, 0f, 0f).toQuat()
     var focusInRoot: Vector3? = null
     var shownYaw = input.orbitYaw
     var previous = withFrameNanos { it }
@@ -481,16 +483,31 @@ internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entit
                 root.convertPositionFrom(head.position + Vector3(dx, 0f, dz), null).also { focusInRoot = it }
             }
             val at = actor.pos()
-            val ground = walker()?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: at.y
+            val currentWalker = walker()
+            val ground = currentWalker?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: at.y
             val focus = WorldVerification.focus ?: Vector3(at.x, ground + ACTOR_HEIGHT * .45f, at.z)
             // World yaw comes first, so the orbit always lies in the ground plane.
             val remaining = (input.orbitYaw - shownYaw + 180f).mod(360f) - 180f
+            input.cameraOrbitMoving = abs(remaining) > .25f
             val step = remaining * (1f - kotlin.math.exp(-14f * dt))
             shownYaw = (shownYaw + step.coerceIn(-150f * dt, 150f * dt)).mod(360f)
             val rotation = pitch * EulerAngles(0f, shownYaw, 0f).toQuat()
             // Compute both parts from this frame's pose, independent of scene transform readback.
             transform.setQuaternion(rotation)
-            transform.setPosition(anchor - rotation.rotateVector(focus))
+            val originalPosition = anchor - rotation.rotateVector(focus)
+            val position = if (guardBeachEdge) {
+                val eyeInRoot = root.convertPositionFrom(head.position, null)
+                val desiredEye = focus + rotation.conjugate().rotateVector(eyeInRoot - anchor)
+                // Interior obstacles on the walking map (stools and counters) do not
+                // constrain the elevated camera. Keep the original shot on the deck.
+                if (terrain.hitCell((desiredEye - terrain.origin) / WORLD_SCALE) != null) originalPosition
+                else {
+                    val feet = Vector3(focus.x, if (WorldVerification.focus == null) ground else focus.y, focus.z)
+                    val safeEye = terrain.cameraEye(desiredEye, feet, currentWalker?.cellIndex)
+                    eyeInRoot - rotation.rotateVector(safeEye)
+                }
+            } else originalPosition
+            transform.setPosition(position)
         }
-    } finally { ViewZoom.clear() }
+    } finally { input.cameraOrbitMoving = false; ViewZoom.clear() }
 }

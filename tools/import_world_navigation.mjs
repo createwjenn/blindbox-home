@@ -24,6 +24,8 @@ const {createPickupGeometry, pickupThemes} = await import(moduleUrl(pickups));
 
 function writePickup(slug, output) {
     const g = createPickupGeometry(slug);
+    // Bake size into the model so the animated pickup and its gaze collider agree.
+    if (slug === 'bananito') g.scale(1.75, 1.75, 1.75);
     const {position, normal, color} = g.attributes;
     // Splat captures cannot light the meshes. Bake a hemisphere fill and the
     // website's elevated key into the original linear vertex colours. A small
@@ -34,7 +36,16 @@ function writePickup(slug, output) {
         const fill = 1.22 + .28*y;
         const highlight = .095 * Math.pow(Math.max(0, -.188*x + .470*y + .863*z), 12);
         const shade = channel => Math.min(1, channel * (fill + 1.35*key) + highlight);
-        color.setXYZ(i, shade(color.getX(i)), shade(color.getY(i)), shade(color.getZ(i)));
+        if (slug === 'bananito') {
+            // Preserve the crescent silhouette against pale sand: amber peel,
+            // shaded orange ridges and dark brown ends in linear vertex color.
+            const peel = color.getX(i) > .65;
+            const light = .52 + .48*key + .10*y;
+            const rgb = peel ? [.95, .32, .008] : [.085, .032, .009];
+            color.setXYZ(i, ...rgb.map(c => Math.min(1, c*light + .16*highlight)));
+        } else {
+            color.setXYZ(i, shade(color.getX(i)), shade(color.getY(i)), shade(color.getZ(i)));
+        }
     }
     writeColoredMesh(g, output);
 }
@@ -93,8 +104,17 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
     const folderPath = path.join(dist, config.assets);
     const nav = slug === 'secret-capybara-toilet' ? gardenNavigation(folderPath) :
         JSON.parse(readFileSync(path.join(folderPath, 'navigation-playable.json')));
-    const [x,y,z] = nav.spawn, spawn = {x,y,z};
-    const wet = config.swimming;
+    const surveyedBeach = slug === 'bananito'
+        ? JSON.parse(readFileSync(path.join(folderPath, 'navigation.json'))) : null;
+    // The expanded map extrapolates the seabed well beyond the photographed bar.
+    // Intersect the collision map with the original survey before building any routes.
+    if (surveyedBeach) {
+        assert.equal(nav.cell, surveyedBeach.cell);
+        nav.ground = Object.fromEntries(Object.entries(nav.ground)
+            .filter(([cell]) => Object.hasOwn(surveyedBeach.ground, cell)));
+    }
+    const [x,y,z] = surveyedBeach?.spawn ?? nav.spawn, spawn = {x,y,z};
+    const wet = config.swimming && !surveyedBeach;
     const key = p => [Math.floor(p.x / nav.cell), Math.floor(p.z / nav.cell), Math.round(p.y*1000)].join(',');
     // A swimmer crosses the bank at the surface. Testing the riverbed step
     // incorrectly rejects steep banks, even where the water reaches dry land.
@@ -135,7 +155,21 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
     assert.ok(anchors.length > 0);
     // Small website rounds have fewer than 30 points. Fill their gaps on broad
     // walkable ground while prioritising the neighbourhood of verified anchors.
-    const chosen = [];
+    // Seeded scatter on surveyed cells with four walkable exits. The first six
+    // have clear views from the deck between the bars. The rest were ray-tested
+    // from the open sand against the textured scan, with clearance above each fruit.
+    const beachCells = [
+        [4,-6], [9,-5], [-6,-6], [9,1], [-7,0], [3,1],
+        [-12,1], [-13,-15], [-23,-3], [-30,-25], [-20,8], [-26,3],
+        [-13,-25], [-17,0], [-27,-7], [-12,-8], [-11,-4], [-24,12],
+        [-18,-25], [-28,10], [-10,8], [-21,4], [-21,-28], [-26,-24],
+        [-15,-21], [-11,-20], [-29,-2], [-30,-20], [-16,5], [-10,-12]
+    ];
+    const chosen = surveyedBeach ? beachCells.map(([x,z]) => {
+        const id = clear.find(i => nodes[i][0] === x && nodes[i][1] === z);
+        assert.ok(id !== undefined, `Missing open beach pickup at ${x},${z}`);
+        return id;
+    }) : [];
     const candidates = new Set(anchors);
     while (chosen.length < 30) {
         if (candidates.size === 0) for (const i of clear) if (!chosen.includes(i)) candidates.add(i);
@@ -147,7 +181,7 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
         };
         let best, value = -Infinity;
         for (const i of candidates) { const d = score(i); if (d > value) { best = i; value = d; } }
-        assert.ok(best !== undefined,slug);
+        assert.ok(best !== undefined && !chosen.includes(best),slug);
         chosen.push(best); candidates.delete(best);
     }
     // Size the full-deflection running pace to the actual course. Water travels

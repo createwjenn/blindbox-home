@@ -152,6 +152,47 @@ class WorldCourseTest {
         }
     }
 
+    @Test fun bananitoStartsOnTheCocktailDeckAndCannotWalkOntoTheExtrapolatedBeach() {
+        val beach = terrain("bananito")
+        val walker = WorldWalker(beach, null)
+        assertEquals(-.06f, walker.x, .001f)
+        assertEquals(-.30f, walker.z, .001f)
+        assertEquals(-.65f, walker.ground, .001f)
+        assertNull(beach.hitCell(Vector3(-1.1f, -1.35f, -10f)))
+        repeat(800) { walker.advance(0f, -1f, 1f, 1f / 72, 0f) {} }
+        assertTrue(walker.z > -4.08f)
+        assertTrue(beach.cells.all { it.iz * beach.cell >= -4.08f })
+    }
+
+    @Test fun bananasAreScatteredAcrossOpenSandAndBothCounterFronts() {
+        val t = terrain("bananito")
+        val positions = t.pickupCells.map { i ->
+            val p = t.cells[i]
+            assertTrue("No clear approach to pickup $i", p.links.all { it >= 0 })
+            Pair((p.ix + .5f) * t.cell, (p.iz + .5f) * t.cell)
+        }
+        val (deck, sand) = positions.partition { it.first > -1.1f }
+        assertTrue(deck.count { it.second in -.81f..-.48f } >= 2)
+        assertTrue(deck.count { it.second in -.04f..0.28f } >= 2)
+        assertTrue(sand.all { (x, z) -> x in -3.8f..-1.1f && z in -3.75f..1.55f })
+        assertTrue(sand.maxOf { it.second } - sand.minOf { it.second } > 4f)
+        for ((i, p) in positions.withIndex()) for (q in positions.drop(i + 1)) {
+            assertTrue("Bananas too close at $p and $q",
+                hypot(p.first - q.first, p.second - q.second) * WORLD_SCALE >= 1.1f)
+        }
+    }
+
+    @Test fun beachRunnerPausesAtTheViewMarginAndResumesInsideIt() {
+        assertTrue(canRunInView(Vector3(0f, 0f, -3f), false))
+        for (edge in listOf(Vector3(2.2f, 0f, -3f), Vector3(-2.2f, 0f, -3f),
+            Vector3(0f, 1.7f, -3f), Vector3(0f, -1.7f, -3f), Vector3(0f, 0f, 1f))) {
+            assertFalse(canRunInView(edge, true))
+        }
+        val margin = Vector3(1.8f, 0f, -3f)
+        assertTrue(canRunInView(margin, true))
+        assertFalse(canRunInView(margin, false))
+    }
+
     @Test fun cameraKeepsClearanceOnSlopesWaterStackedDecksAndBeyondThePlayableEdge() {
         val map = WorldTerrain(1f, listOf(
             WorldCell(0,0,0f,Float.NaN,intArrayOf(1,-1,-1,-1)),

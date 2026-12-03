@@ -20,7 +20,7 @@ WORLDS = {"niu-lai": "world-niu-v2", "strawberlina": "world-strawberlina",
           "chill-guy": "world-chill-guy", "secret-capybara-toilet": "world-capybara"}
 
 
-def export_sections(source, destination, eye):
+def export_sections(source, destination, eye, *, tile_beach=False):
     raw = gzip.decompress(source.read_bytes())
     magic, version, count, degree, fraction, flags, reserved = struct.unpack_from("<IIIBBBB", raw)
     assert (magic, version, degree) == (0x5053474e, 2, 0)
@@ -29,16 +29,28 @@ def export_sections(source, destination, eye):
         columns.append(np.frombuffer(raw, np.uint8, count * width, offset).reshape(count, width))
         offset += count * width
     assert offset == len(raw)
-    # Far bands first to preserve transparency across the SDK's one-million-point entity limit.
+    groups_count = math.ceil(count / 1_000_000)
     xyz = columns[0].reshape(count, 3, 3)
-    distance = np.zeros(count, dtype=np.float32)
-    for axis in range(3):
+
+    def coordinate(axis):
         a = xyz[:, axis].astype(np.int32)
         signed = ((a[:, 0] | a[:, 1] << 8 | a[:, 2] << 16) ^ 0x800000) - 0x800000
-        distance += (signed.astype(np.float32) / (1 << fraction) - eye[axis]) ** 2
-    groups = np.array_split(np.argsort(distance), math.ceil(count / 1_000_000))
-    for index, batch in enumerate(reversed(groups)):
-        indices = np.sort(batch)
+        return signed.astype(np.float32) / (1 << fraction)
+
+    if tile_beach:
+        xz = np.column_stack([coordinate(0), coordinate(2)])
+        from clean_beach_splats import bake_beach
+        points = np.column_stack([coordinate(axis) for axis in range(3)])
+        beach = bake_beach(columns, points, fraction)
+        header = struct.pack("<IIIBBBB", magic, version, len(beach[0]), degree, fraction, flags, reserved)
+        output = destination / "sand-clean.spz"
+        output.write_bytes(gzip.compress(header + b"".join(a.tobytes() for a in beach), compresslevel=4, mtime=0))
+        # Archive the original sample records in lossless sections as before.
+        groups = np.array_split(np.arange(count), groups_count)
+    else:
+        distance = sum((coordinate(axis) - eye[axis]) ** 2 for axis in range(3))
+        groups = [np.sort(g) for g in reversed(np.array_split(np.argsort(distance), groups_count))]
+    for index, indices in enumerate(groups):
         header = struct.pack("<IIIBBBB", magic, version, len(indices), degree, fraction, flags, reserved)
         data = header + b"".join(column[indices].tobytes() for column in columns)
         output = destination / f"section-{index}.spz"
@@ -46,6 +58,76 @@ def export_sections(source, destination, eye):
         assert gzip.decompress(output.read_bytes()) == data
     print(f"{source.parent.name}: {count:,} splats across {len(groups)} sections", flush=True)
 
+
+
+def export_beach_render_scan(source, destination, nav, budget=990_000):
+    """One globally depth-sorted draw; the original lossless sections stay in the APK."""
+    raw = gzip.decompress(source.read_bytes())
+    header = struct.unpack_from('<IIIBBBB', raw)
+    magic, version, n, degree, fraction, flags, reserved = header
+    assert (magic, version, degree) == (0x5053474e, 2, 0)
+    widths = (9, 1, 3, 3, 3)
+    columns = []
+    offset = 16
+    for w in widths:
+        columns.append(np.frombuffer(raw, 'u1', n*w, offset).reshape(n,w))
+        offset += n*w
+    assert offset == len(raw)
+    # Keep opaque, visually substantial samples more often. Systematic sampling
+    # across the original ordering retains both nearby and distant coverage.
+    alpha = columns[1][:,0].astype(float)/255
+    radii = np.sort(columns[3],axis=1)[:,1:].astype(float)
+    log_radius = radii.mean(axis=1)
+    weights = (.35+.65*alpha) * np.exp(np.clip((log_radius-np.median(log_radius))/48,-1,1))
+    keep = min(budget,n)
+    lo, hi = 0., 1./weights.min()
+    for _ in range(40):
+        mid = (lo+hi)*.5
+        if np.minimum(1.,weights*mid).sum() < keep:
+            lo = mid
+        else:
+            hi = mid
+    probability = np.minimum(1.,weights*hi)
+    ids = np.searchsorted(np.cumsum(probability),np.arange(keep)+.5)
+    assert len(np.unique(ids)) == keep and ids[-1] < n
+    sampled = [a[ids] for a in columns]
+    # On the extended, mapped dry beach, replace unusually dark broad floor
+    # samples with the median of photographed sand in their neighbourhood.
+    # Preserve the original scan on disk and leave props and water unconstrained.
+    coords = sampled[0].reshape(keep,3,3).astype(np.int32)
+    packed = coords[:,:,0] | coords[:,:,1] << 8 | coords[:,:,2] << 16
+    x,y,z = (((packed ^ 0x800000)-0x800000) / (1 << fraction)).T
+    y,z = -y,-z
+    cell = nav['cell']
+    ix,iz = np.floor(x/cell).astype(int),np.floor(z/cell).astype(int)
+    dry = {tuple(map(int,k.split(','))):v for k,v in nav['ground'].items() if k not in nav['waterCells']}
+    filt = np.flatnonzero((z < -4.8) & (z > -20) & (abs(x) < 4.2))
+    on_sand = np.array([abs(y[i]-dry.get((ix[i],iz[i]),1e6)) < .19 for i in filt],dtype=bool)
+    sand = filt[on_sand]
+    rgb = sampled[2].astype(float)
+    broad = np.exp(sampled[3].max(axis=1).astype(float)/16-10)
+    bins = np.floor(z[sand]).astype(int)
+    for band in np.unique(bins):
+        nearby = sand[abs(bins-band)<=2]
+        local = rgb[nearby]
+        clean = (local[:,0] > 148) & (local[:,0] >= local[:,1]) & (local[:,1] > 134)
+        if not np.any(clean):
+            continue
+        tone = np.median(local[clean],axis=0)
+        ids_here = sand[bins==band]
+        too_dark = np.clip((tone.mean()-rgb[ids_here].mean(axis=1)-16)/28,0,1)
+        mix = too_dark*np.clip((broad[ids_here]-.025)/.09,0,1)
+        rgb[ids_here] += mix[:,None]*(tone-rgb[ids_here])
+    sampled[2] = np.rint(rgb).astype('u1')
+    # Recover surface area where redundant samples were thinned. Grow the two
+    # broad axes only; retaining thickness avoids bleeding through the bar.
+    scales = sampled[3].astype(float)
+    broad = np.argsort(scales,axis=1)[:,1:]
+    gain = np.minimum(-8*np.log(probability[ids]),16.)
+    np.put_along_axis(scales,broad,np.take_along_axis(scales,broad,axis=1)+gain[:,None],axis=1)
+    sampled[3] = np.rint(scales).clip(0,255).astype('u1')
+    packed = struct.pack('<IIIBBBB',magic,version,keep,degree,fraction,flags,reserved)
+    destination.write_bytes(gzip.compress(packed+b''.join(a.tobytes() for a in sampled),compresslevel=4,mtime=0))
 
 def write_glb(destination, doc, binary):
     binary += bytes(-len(binary) % 4)
@@ -225,7 +307,7 @@ if __name__ == '__main__':
                if slug == 'secret-capybara-toilet' else json.loads((source / 'navigation-playable.json').read_text()))
         if slug != 'tung-tung-tung':  # The existing courtyard and its three-clip rig are already full detail.
             sx, sy, sz = nav['spawn']
-            export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08))
+            export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08), tile_beach=slug == 'bananito')
             export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
         if slug in ('secret-capybara-toilet', 'tralalero-tralala', 'niu-lai', 'tung-tung-tung'):
             export_shorelines(nav, destination)

@@ -75,6 +75,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
     var browsingCatalogue by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
+    var walking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
     var disposed by remember { mutableStateOf(false) }
@@ -188,6 +189,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 clearFloor(eye.x+(x-eye.x)*t,eye.z+(z-eye.z)*t)
             }
             if (direct) {
+                walking = true
                 val start = withFrameNanos { it }
                 val duration = (distance/2.2f).coerceIn(.25f,3f)
                 do {
@@ -195,6 +197,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                     val u = t*t*(3f-2f*t)
                     r.alignView(LoftView(eye.x+(x-eye.x)*u,eye.y+(1.55f-eye.y)*u,eye.z+(z-eye.z)*u,heading),pose)
                 } while(t < 1f)
+                walking = false
             } else {
                 fade(true)
                 rootYaw=r.alignView(LoftView(x,1.55f,z,heading),hmd?.latestData?.hmdPose)
@@ -207,13 +210,31 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
     LaunchedEffect(root,ready) {
         val r = root ?: return@LaunchedEffect
         if (!ready) return@LaunchedEffect
+        val latch = PointTurnLatch()
+        var previous = withFrameNanos { it }
         val target = GazeTarget(r)
         try {
-            while(true) withFrameNanos {
+            while(true) withFrameNanos { frame ->
+                val dt=((frame-previous)*1e-9f).coerceIn(0f,.05f)
+                previous=frame
+                val head=hmd?.latestData?.hmdPose
+                val free=!busy && !catalogue && head!=null
+                val side=latch.sample(if(free && head!=null) pointer.pointingSide(head) else 0,frame/1_000_000)
+                pointer.turnCue=side
+                if(side!=0 && head!=null) {
+                    val step=side*POINT_TURN_RATE*dt
+                    val eye=r.convertPositionFrom(head.position,null)
+                    rootYaw=r.alignView(LoftView(eye.x,eye.y,eye.z,head.headingDegrees()-rootYaw-step),head)
+                }
                 val contact = target.update(pointer.gazeRay(),hmd?.latestData?.hmdPose,true,!busy)
                 if(contact == null) gazeFloor.clear() else gazeFloor.show(contact)
             }
-        } finally { gazeFloor.clear(); target.dispose() }
+        } finally { pointer.turnCue=0; gazeFloor.clear(); target.dispose() }
+    }
+    LaunchedEffect(ready,root,headRoot) {
+        val layer=headRoot ?: return@LaunchedEffect
+        val frame=root ?: return@LaunchedEffect
+        if(ready) motionVignette(layer, frame, moving = { walking }) { pointer.turnCue }
     }
     DisposableEffect(Unit) { onDispose { disposed=true;root?.releaseScene();headRoot?.releaseScene();objects.clear() } }
     LaunchedEffect(Unit) {

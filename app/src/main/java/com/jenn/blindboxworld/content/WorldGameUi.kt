@@ -104,16 +104,36 @@ internal fun ZoomActions() {
 }
 
 @Composable
-internal fun GameClock(round: WorldRound, collected: Int, total: Int) {
-    var time by remember { mutableStateOf(0L) }
+internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int, moving: Boolean,
+                                 onReturn: () -> Unit, onRestart: () -> Unit) {
+    var time by remember { mutableStateOf(round.elapsed) }
     LaunchedEffect(round.phase) {
         time = round.elapsed
         while (round.phase == RoundPhase.PLAYING) { time = round.elapsed; delay(80) }
     }
-    Text(clockText(time), color = chalk, fontSize = 46.sp, fontWeight = FontWeight.Bold)
-    Text("$collected / $total collected", color = chalk, fontSize = 22.sp)
-    if (total-collected in 1..5) Text("Look for the gold markers", color = chalk, fontSize = 18.sp)
-    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF647070)))
+    val ink = Color(0xFF1D292B)
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.width(280.dp).background(Color.White.copy(alpha=.82f),shape)
+        .border(1.dp,Color.White.copy(alpha=.9f),shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            for ((label,value) in listOf("Time" to clockText(time),"Collected" to "$collected / $total")) {
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(label,color=ink,fontSize=15.sp,fontWeight=FontWeight.Medium)
+                    Text(value,color=ink,fontSize=25.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                }
+            }
+        }
+        if (total-collected in 1..5) Text("Look for the gold markers",color=ink,fontSize=16.sp)
+        if (!moving) {
+            for ((label,action) in listOf("Return to room" to onReturn,"Restart" to onRestart)) {
+                Button(onClick=action, modifier=Modifier.fillMaxWidth(), shape=RoundedCornerShape(50),
+                    colors=ButtonDefaults.buttonColors(containerColor=Color.White.copy(alpha=.94f),contentColor=ink)) {
+                    Text(label,color=ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 private val resultCream = Color(0xFFFFF4DC)

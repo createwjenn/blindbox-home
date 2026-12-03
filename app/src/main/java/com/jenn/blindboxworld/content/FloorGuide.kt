@@ -34,6 +34,14 @@ internal class FloorGuide {
     private var shown: String? = null
     private var started = 0L
 
+    fun direction(at: FloorPoint?, yaw: Float) {
+        entity.enabled = at != null
+        if (at != null) {
+            entity.place(at.x,.044f,at.z,.62f,yaw=yaw)
+            material.setOpacity(.80f)
+        }
+    }
+
     fun update(id: String?, head: Vector3?, target: RoomSpot?, approach: LoftView?, visible: Boolean) {
         if (!visible || id == null || head == null || target == null || approach == null) {
             entity.enabled = false

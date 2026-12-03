@@ -50,7 +50,8 @@ def panorama(source, origin, size=(1024, 512)):
         color=Image.fromarray(np.uint8(small_rgb.clip(0,255)))
         result=Image.composite(color,result.resize(small,Image.Resampling.BILINEAR),
             Image.fromarray(np.uint8((den*6).clip(0,1)*255)))
-    return result.filter(ImageFilter.GaussianBlur(.65))
+    result = result.filter(ImageFilter.GaussianBlur(.65))
+    return result
 
 
 def sphere(output, image):
@@ -86,8 +87,9 @@ if __name__=='__main__':
         src=args.dist/'assets'/folder
         sx,sy,sz=json.loads((src/'navigation-playable.json').read_text())['spawn']
         size = (2048, 1024) if slug == 'strawberlina' else (1024, 512)
-        pic=panorama(src/'ceramic.spz',(sx,sy+.56,sz+1.08),size)
-        sphere(ASSETS/'worlds'/slug/'horizon.glb',pic)
+        if slug != 'bananito':
+            pic=panorama(src/'ceramic.spz',(sx,sy+.56,sz+1.08),size)
+            sphere(ASSETS/'worlds'/slug/'horizon.glb',pic)
         srcpic=args.dist/'assets/world-wallpapers'/f'{slug}.png'
         art=ASSETS.parent/'res/drawable-nodpi'/('painting_'+slug.replace('-','_')+'.jpg')
         Image.open(srcpic).convert('RGB').save(art,quality=94,optimize=True)
