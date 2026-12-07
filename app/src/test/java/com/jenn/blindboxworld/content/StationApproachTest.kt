@@ -110,11 +110,11 @@ class StationApproachTest {
         val latch = PointTurnLatch()
         assertEquals(0,latch.sample(-1,1000))
         assertEquals(0,latch.sample(-1,1100))
-        assertEquals(-1,latch.sample(-1,1200))
+        assertEquals(-1,latch.sample(-1,1300))
         assertEquals(-1,latch.sample(-1,2200))
         assertEquals(0,latch.sample(1,2250))
-        assertEquals(1,latch.sample(1,2450))
-        assertEquals(0,latch.sample(0,2451))
+        assertEquals(1,latch.sample(1,2550))
+        assertEquals(0,latch.sample(0,2551))
     }
 
     @Test fun shopCentersOnArrivalEvenAfterTheWearerLooksSidewaysDuringTravel() {

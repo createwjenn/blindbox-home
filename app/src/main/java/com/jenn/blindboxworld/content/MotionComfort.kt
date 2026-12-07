@@ -36,6 +36,7 @@ internal suspend fun motionVignette(
         components.set(TransformComponent()); components.set(ModelComponent(mesh,material))
         headLayer.addChild(this); enabled=false
     }
+    val cue = PointTurnCue(headLayer)
     try {
         val transform = sceneFrame.components[TransformComponent::class.java] ?: return
         val forward = Vector3(0f,0f,-1f)
@@ -53,7 +54,8 @@ internal suspend fun motionVignette(
             val nextF = live.quaternion.rotateVector(forward)
             val speed = max((nextP-p).length()/dt,(nextF-f).length()*2f/dt)
             val side = turnCue()
-            val goal = if (moving() || side != 0) 1f else ((speed-.04f)/.55f).coerceIn(0f,1f)
+            cue.update(side, dt)
+            val goal = if (moving()) 1f else ((speed-.04f)/.55f).coerceIn(0f,1f)
             strength += (goal-strength)*(1f-exp(-dt*(if(goal>strength) 16f else 6f)))
             val show = strength > .015f
             if (show != visible) {
@@ -69,11 +71,13 @@ internal suspend fun motionVignette(
             last=now; p=nextP; f=nextF
         }
     } finally {
+        cue.close()
         if(mask.valid) mask.releaseScene()
         mesh.close(); material.close(); texture.close()
     }
 }
 
+internal const val POINT_TURN_HOLD_MS = 300L
 internal const val POINT_TURN_RATE = 55f
 
 /** A held point turns continuously. Release or reversal immediately stops the old turn. */
@@ -82,6 +86,6 @@ internal class PointTurnLatch {
     private var since = 0L
     fun sample(side: Int, now: Long): Int {
         if (side != direction) { direction=side; since=now }
-        return if (now-since >= 190L) direction else 0
+        return if (now-since >= POINT_TURN_HOLD_MS) direction else 0
     }
 }

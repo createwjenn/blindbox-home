@@ -17,7 +17,7 @@ internal class PlacementOutline(parent: Entity, item: Furnishing, pose: DecorPos
         parent.addChild(root)
         val a = pose.at
         root.place(a.x,a.y+(if (item.wall) 0f else item.height/2)+.008f,a.z,yaw=pose.yaw)
-        val w=item.width; val h=item.height; val d=item.depth
+        val w=pose.wallWidth(item); val h=pose.wallHeight(item); val d=item.depth
         fun edge(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float) {
             val e = Entity()
             e.components.set(TransformComponent().apply {
@@ -27,6 +27,8 @@ internal class PlacementOutline(parent: Entity, item: Furnishing, pose: DecorPos
             e.components.set(ModelComponent(mesh,material))
             root.addChild(e)
         }
+        // The short tab marks the front, including on a square footprint after a half turn.
+        if (!item.wall) edge(0f,h*.5f,d*.5f+.06f,.045f,.025f,.12f)
         for (i in listOf(-.5f,.5f)) for (j in listOf(-.5f,.5f)) {
             edge(0f,i*h,j*d,w,.012f,.012f)
             edge(i*w,0f,j*d,.012f,h,.012f)

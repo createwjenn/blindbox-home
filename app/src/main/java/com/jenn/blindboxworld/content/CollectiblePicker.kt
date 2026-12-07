@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
@@ -28,7 +27,6 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
@@ -46,8 +44,9 @@ private const val HEADER_HEIGHT = 48
 private const val HEADER_GAP = 12
 private const val CARD_HEIGHT = 264
 private const val PODIUM_CENTER = .73f
-private val milk: Color @Composable get() = PicoTheme.colorScheme.labelPrimary
-private val glassTints: List<Color> @Composable get() = List(4) { PicoTheme.colorScheme.fillSecondary }
+internal val collectionPanel = PanelBack.copy(alpha = 1f)
+internal val collectionTile = Color(0xFF51433F)
+internal val collectionCaption = Color(0xFF352B2D)
 
 @Composable
 internal fun CollectiblePicker(
@@ -61,33 +60,39 @@ internal fun CollectiblePicker(
     Box(Modifier.width(PICKER_WIDTH_DP.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.width((40 + across * CARD_WIDTH + (across - 1) * CARD_GAP).dp)
             .height(PANE_HEIGHT.dp).clip(pane)
-            .background(PicoTheme.colorScheme.fillSecondary)
+            .background(collectionPanel)
             .padding(horizontal = 20.dp, vertical = PANE_PADDING_Y.dp)) {
             Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Change collectible", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = milk,
+                Text("Change collectible", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White,
                     modifier = Modifier.weight(1f), maxLines = 1)
                 if (pageCount > 1) {
                     PageArrow(false, page > 0) { onPage(page - 1) }
-                    Text("${page + 1} / $pageCount", fontSize = 16.sp, color = milk,
+                    Text("${page + 1} / $pageCount", fontSize = 17.sp, color = Color.White,
                         modifier = Modifier.padding(horizontal = 8.dp))
                     PageArrow(true, page + 1 < pageCount) { onPage(page + 1) }
                     Spacer(Modifier.width(14.dp))
                 }
                 Button(onClick = onClose, modifier = Modifier.height(42.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PicoTheme.colorScheme.fillSecondary, contentColor = milk)) {
-                    Text("Close", fontSize = 16.sp)
+                    colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
+                    Text("Close", fontSize = 17.sp)
                 }
             }
             Spacer(Modifier.height(HEADER_GAP.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP.dp, Alignment.CenterHorizontally)) {
-                visible.forEachIndexed { index, id ->
+                visible.forEach { id ->
                     key(id) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            FigureCard(id, glassTints[index], id == displayed) { onSelect(id) }
-                            Button(onClick = { onSelect(id) }, enabled = id != displayed,
-                                modifier = Modifier.width(CARD_WIDTH.dp).height(44.dp)
-                                    .semantics { contentDescription = "Display ${nameOf(id)}" }) {
-                                Text(if (id == displayed) "On display" else "Display")
+                            FigureCard(id, id == displayed) { onSelect(id) }
+                            if (id == displayed) {
+                                Box(Modifier.size(CARD_WIDTH.dp, 44.dp), contentAlignment = Alignment.Center) {
+                                    Text("On display", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Button(onClick = { onSelect(id) }, modifier = Modifier.size(CARD_WIDTH.dp, 44.dp)
+                                    .semantics { contentDescription = "Display ${nameOf(id)}" },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = collectionCaption)) {
+                                    Text("Display", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -99,15 +104,14 @@ internal fun CollectiblePicker(
 
 @Composable
 private fun PageArrow(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val ink = milk
     val description = if (forward) "Next page" else "Previous page"
     Button(onClick = onClick, enabled = enabled,
         modifier = Modifier.height(42.dp).semantics { contentDescription = description },
-        colors = ButtonDefaults.buttonColors(containerColor = PicoTheme.colorScheme.fillSecondary, contentColor = milk)) {
-        Canvas(Modifier.size(16.dp)) {
+        colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
+        Canvas(Modifier.size(19.dp)) {
             val x = if (forward) .35f else .65f
             val tip = Offset(size.width * (1f - x), size.height * .5f)
-            val color = if (enabled) ink else ink.copy(alpha = .4f)
+            val color = if (enabled) Color.White else Cream
             drawLine(color, Offset(size.width * x, size.height * .16f), tip, 2.6.dp.toPx(), StrokeCap.Round)
             drawLine(color, tip, Offset(size.width * x, size.height * .84f), 2.6.dp.toPx(), StrokeCap.Round)
         }
@@ -115,11 +119,10 @@ private fun PageArrow(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FigureCard(id: String, tint: Color, active: Boolean, select: () -> Unit) {
-    val ink = milk
+private fun FigureCard(id: String, active: Boolean, select: () -> Unit) {
     val shape = RoundedCornerShape(19.dp)
     Box(Modifier.size(CARD_WIDTH.dp, CARD_HEIGHT.dp).clip(shape)
-        .background(Brush.verticalGradient(listOf(tint.copy(alpha = .65f), tint.copy(alpha = .26f), PicoTheme.colorScheme.fillSecondary)))
+        .background(collectionTile)
         .spatialHoverEffect()
         .selectable(selected = active, role = Role.Button, onClick = select)
         .semantics(mergeDescendants = true) {
@@ -127,21 +130,21 @@ private fun FigureCard(id: String, tint: Color, active: Boolean, select: () -> U
             stateDescription = if (active) "On display" else "Owned"
         }) {
         Canvas(Modifier.fillMaxSize()) {
-            drawOval(tint.copy(alpha = .50f), Offset(size.width * .11f, size.height * .703f),
+            drawOval(collectionCaption, Offset(size.width * .11f, size.height * .703f),
                 Size(size.width * .78f, size.height * .078f))
-            drawOval(ink.copy(alpha = .35f), Offset(size.width * .14f, size.height * (PODIUM_CENTER - .034f)),
+            drawOval(Cream.copy(alpha = .35f), Offset(size.width * .14f, size.height * (PODIUM_CENTER - .034f)),
                 Size(size.width * .72f, size.height * .068f))
         }
         Row(Modifier.align(Alignment.TopCenter).padding(top = 11.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text(if (active) "✓  On display" else infoOf(id).rarity.label,
-                color = if (active) PicoTheme.colorScheme.labelPrimary else milk, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(if (active) PicoTheme.colorScheme.fillSecondary else PicoTheme.colorScheme.fillSecondary, RoundedCornerShape(20.dp))
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(collectionCaption, RoundedCornerShape(20.dp))
                     .padding(horizontal = 11.dp, vertical = 4.dp))
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(51.dp).padding(horizontal = 8.dp),
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp).background(collectionCaption).padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center) {
-            Text(nameOf(id), fontSize = 19.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = milk,
+            Text(nameOf(id), fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Color.White,
                 maxLines = 2, textAlign = TextAlign.Center)
         }
     }

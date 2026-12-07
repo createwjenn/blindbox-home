@@ -79,5 +79,6 @@ internal fun registerFurnitureAction(content: SpatialViewContent, target: Entity
         "art:strawberlina" -> content.setAccessibilityActions(target, "room.decor.art-strawberlina") { onClick("Inspect item", inspect) }
         "art:tralalero-tralala" -> content.setAccessibilityActions(target, "room.decor.art-tralalero-tralala") { onClick("Inspect item", inspect) }
         "art:tung-tung-tung" -> content.setAccessibilityActions(target, "room.decor.art-tung-tung-tung") { onClick("Inspect item", inspect) }
+        else -> content.setAccessibilityActions(target, "room.decor.${piece.id.replace('#', '-')}") { onClick("Inspect item", inspect) }
     }
 }

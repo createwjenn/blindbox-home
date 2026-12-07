@@ -30,14 +30,17 @@ internal fun WorldTerrain.mountPickSurface(world: Entity) {
             val base = vertices.size
             // Sample the same sloping surface as the feet. A flat tile gives
             // a different ray intersection, especially at shallow viewing angles.
-            for (z in 0..2) for (x in 0..2) {
-                val px = (p.ix + x * .5f) * cell
-                val pz = (p.iz + z * .5f) * cell
-                vertices.add(Vector3(px, surfaceHeight(index, px, pz), pz))
+            val steps = if (decalGround != null) 6 else 2
+            val stride = steps + 1
+            for (z in 0..steps) for (x in 0..steps) {
+                val px = (p.ix + x.toFloat()/steps) * cell
+                val pz = (p.iz + z.toFloat()/steps) * cell
+                val nav = surfaceHeight(index, px, pz)
+                vertices.add(Vector3(px, decalGround?.sample(px,pz,nav) ?: nav, pz))
             }
-            for (z in 0..1) for (x in 0..1) {
-                val i = base + z * 3 + x
-                triangles.addAll(listOf(i,i+3,i+4,i,i+4,i+1))
+            for (z in 0 until steps) for (x in 0 until steps) {
+                val i = base + z * stride + x
+                triangles.addAll(listOf(i,i+stride,i+stride+1,i,i+stride+1,i+1))
             }
         }
         val mesh = MeshResource.createWithMeshModel(MeshModel(vertices, triangles), null, "walk-surface-$chunk")
@@ -84,25 +87,28 @@ internal fun WorldTerrain.mountPickSurface(world: Entity) {
 
 internal fun WorldTerrain.surfaceHeight(i: Int, x: Float, z: Float): Float {
     val bed = bedAt(i, x, z)
-    val water = cells[i].water
+    val water = pondLevel ?: cells[i].water
     return if (water.isFinite()) max(bed, water) else bed
 }
 
-internal fun WorldTerrain.placeRing(ring: Entity, goal: GroundPoint) {
-    val h = surfaceHeight(goal.cell, goal.x, goal.z)
-    val d = cell * .08f
-    fun slope(dh: Float) = Math.toDegrees(atan2(dh, 2f * d).toDouble()).toFloat()
-    val pitch = slope(surfaceHeight(goal.cell, goal.x, goal.z-d) - surfaceHeight(goal.cell, goal.x, goal.z+d))
-    val roll = slope(surfaceHeight(goal.cell, goal.x+d, goal.z) - surfaceHeight(goal.cell, goal.x-d, goal.z))
-    ring.place(goal.x, h + .003f, goal.z, pitch = pitch, roll = roll)
-}
-
-internal class WorldDestination(private val terrain: WorldTerrain, private val world: Entity) {
+internal class WorldDestination(private val terrain: WorldTerrain, private val world: Entity,
+                                private val onDestinationSelected: () -> Unit) {
     private val route = TapRoute(terrain)
     var walker: WorldWalker? = null
-    private val markers = List(3) { groundRing(.082f).also { world.addChild(it); it.enabled = false } }
-    private data class Trail(val entity: Entity?, val nextSide: Int)
-    private val trails = mutableMapOf<RouteLeg, Trail>()
+    private val marker = TerrainDecal(terrain, world, gaze = false)
+    private val cursor = TerrainDecal(terrain, world, gaze = true)
+
+    fun hideCursor() { if (cursor.entity.valid) cursor.entity.enabled = false }
+
+    fun showCursor(press: GroundPress, physicalRadius: Float): Boolean {
+        val goal = if (press.margin == true) target(press, true) else
+            terrain.hitCell(press.hit)?.let { GroundPoint(it, press.hit.x, press.hit.z) }
+        if (goal == null) { hideCursor(); return false }
+        cursor.show(goal, physicalRadius / WORLD_SCALE)
+        return true
+    }
+    private var shownLeg: RouteLeg? = null
+    private var trail: Entity? = null
 
     fun target(press: GroundPress, margin: Boolean): GroundPoint? {
         val actor = walker ?: return null
@@ -110,75 +116,71 @@ internal class WorldDestination(private val terrain: WorldTerrain, private val w
     }
 
     fun select(press: GroundPress, margin: Boolean) {
-        val actor = walker ?: return
         val goal = target(press, margin) ?: return
-        if (route.enqueue(goal, actor)) refresh()
+        selectGoal(goal)
     }
 
     fun selectPickup(index: Int) {
-        val actor = walker ?: return
-        val goal = route.center(terrain.pickupCells[index])
-        if (route.enqueue(goal, actor)) refresh()
+        selectGoal(route.center(terrain.pickupCells[index]))
     }
 
-    private fun refresh() {
-        val expired = trails.keys.filter { it !in route.legs }
-        for (leg in expired) {
-            trails.remove(leg)?.entity?.releaseScene()
+    private fun selectGoal(goal: GroundPoint) {
+        val actor = walker ?: return
+        if (route.redirect(goal, actor)) {
+            onDestinationSelected()
+            showTrail(null)
         }
-        for ((index, marker) in markers.withIndex()) {
-            val leg = route.legs.getOrNull(index)
-            marker.enabled = leg != null
-            if (leg == null) continue
-            val goal = leg.points.last()
-            terrain.placeRing(marker, goal)
-            if (leg in trails) continue
-            val firstSide = route.legs.getOrNull(index - 1)?.let { trails[it]?.nextSide } ?: 1
-            val footprints = ShoeprintTrail(terrain)
-            val nextSide = footprints.trace(leg, firstSide)
-            val entity = footprints.mesh()?.let { mesh ->
-                Entity().apply {
-                    components.set(TransformComponent())
-                    // The SDK releases local materials with their last model. Each
-                    // footprint leg owns its material for exactly that leg's lifetime.
-                    val ink = glowMaterial(Color4.WHITE).apply { setCullingMode(MaterialCullingMode.NONE) }
-                    components.set(ModelComponent(mesh, ink))
-                    world.addChild(this)
-                }
+    }
+
+    private fun showTrail(leg: RouteLeg?) {
+        if (shownLeg === leg) return
+        trail?.releaseScene()
+        trail = null
+        shownLeg = leg
+        marker.entity.enabled = leg != null
+        if (leg == null) return
+        marker.show(leg.points.last(), .082f)
+        val footprints = ShoeprintTrail(terrain)
+        footprints.trace(leg, 1)
+        trail = footprints.mesh()?.let { mesh ->
+            Entity().apply {
+                components.set(TransformComponent())
+                val ink = glowMaterial(Color4.WHITE).apply { setCullingMode(MaterialCullingMode.NONE) }
+                components.set(ModelComponent(mesh, ink))
+                world.addChild(this)
             }
-            trails[leg] = Trail(entity, nextSide)
         }
     }
 
     fun cancel() {
-        if (!route.active) return
         route.clear()
-        refresh()
+        showTrail(null)
     }
 
     fun advance(walker: WorldWalker, dt: Float, lift: Float, collect: (Int) -> Unit) {
-        val count = route.legs.size
-        if (count == 0) return
         route.advance(walker, dt, lift, collect)
-        if (count != route.legs.size) refresh()
+        showTrail(route.leg)
     }
 }
 
 internal data class GroundPoint(val cell: Int, val x: Float, val z: Float)
 internal class RouteLeg(val start: GroundPoint, val points: List<GroundPoint>)
 
+internal const val TAP_TRAVEL_STRENGTH = .85f
+
 internal class TapRoute(private val terrain: WorldTerrain) {
-    val legs = ArrayDeque<RouteLeg>()
-    private var taps = 0
+    var leg: RouteLeg? = null
+        private set
     private var nextIndex = 0
-    val active get() = legs.isNotEmpty()
+    private var followingCenters = false
+    val active get() = leg != null
 
     fun center(i: Int): GroundPoint {
         val c = terrain.cells[i]
         return GroundPoint(i, (c.ix + .5f) * terrain.cell, (c.iz + .5f) * terrain.cell)
     }
 
-    fun select(point: Vector3, walker: WorldWalker) = floorTarget(point)?.takeIf { enqueue(it, walker) }
+    fun select(point: Vector3, walker: WorldWalker) = floorTarget(point)?.takeIf { redirect(it, walker) }
 
     fun floorTarget(point: Vector3): GroundPoint? {
         if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
@@ -187,7 +189,7 @@ internal class TapRoute(private val terrain: WorldTerrain) {
     }
 
     fun selectBeyondFloor(press: GroundPress, walker: WorldWalker) =
-        beyondFloorTarget(press, walker)?.takeIf { enqueue(it, walker) }
+        beyondFloorTarget(press, walker)?.takeIf { redirect(it, walker) }
 
     fun beyondFloorTarget(press: GroundPress, walker: WorldWalker): GroundPoint? {
         val start = routeStart(walker)
@@ -218,28 +220,25 @@ internal class TapRoute(private val terrain: WorldTerrain) {
         return best
     }
 
-    private fun routeStart(walker: WorldWalker) = if (taps == 3 || legs.isEmpty())
-        GroundPoint(walker.cellIndex, walker.x, walker.z) else legs.last().points.last()
+    private fun routeStart(walker: WorldWalker) = GroundPoint(walker.cellIndex, walker.x, walker.z)
 
-    fun enqueue(goal: GroundPoint, walker: WorldWalker): Boolean {
-        val replace = taps == 3
+    fun redirect(goal: GroundPoint, walker: WorldWalker): Boolean {
         val start = routeStart(walker)
-        val points = plan(start, goal)
+        val points = plan(start, goal, smooth = true)
         if (points.isEmpty()) return false
-        if (replace) clear()
-        legs.addLast(RouteLeg(start, points))
-        taps++
+        followingCenters = false
+        leg = RouteLeg(start, points)
+        nextIndex = 0
         return true
     }
 
     fun clear() {
-        legs.clear()
-        taps = 0
+        leg = null
         nextIndex = 0
     }
 
     // Check the same axis order, deck links and footprint as WorldWalker.
-    private fun clearSegment(a: GroundPoint, b: GroundPoint): Boolean {
+    private fun clearSegment(a: GroundPoint, b: GroundPoint, cattle: CowContacts? = null): Boolean {
         val dx = b.x - a.x
         val dz = b.z - a.z
         val pieces = ceil(hypot(dx, dz) / (terrain.cell * .1f)).toInt().coerceAtLeast(1)
@@ -250,17 +249,25 @@ internal class TapRoute(private val terrain: WorldTerrain) {
             val x = a.x + dx * f
             val z = a.z + dz * f
             i = terrain.nextCell(i, x, previousZ)
-            if (i < 0 || !terrain.fitsFootprint(i, x, previousZ)) return false
+            if (i < 0 || !terrain.fitsFootprint(i, x, previousZ) || cowAt(cattle, i, x, previousZ)) return false
             i = terrain.nextCell(i, x, z)
-            if (i < 0 || !terrain.fitsFootprint(i, x, z)) return false
+            if (i < 0 || !terrain.fitsFootprint(i, x, z) || cowAt(cattle, i, x, z)) return false
             previousZ = z
         }
         return i == b.cell
     }
 
-    private fun plan(start: GroundPoint, goal: GroundPoint): List<GroundPoint> {
+    private fun cowAt(cattle: CowContacts?, cell: Int, x: Float, z: Float): Boolean {
+        if (cattle == null) return false
+        val height = terrain.surfaceHeight(cell, x, z)
+        return cattle.bodies.any { it.overlaps(x, height, z) }
+    }
+
+    private fun plan(start: GroundPoint, goal: GroundPoint, smooth: Boolean,
+                     cattle: CowContacts? = null): List<GroundPoint> {
+        if (cowAt(cattle, goal.cell, goal.x, goal.z)) return emptyList()
         val path = mutableListOf<GroundPoint>()
-        if (clearSegment(start, goal)) {
+        if (smooth && clearSegment(start, goal, cattle)) {
             return listOf(goal)
         }
         val previous = IntArray(terrain.cells.size) { -1 }
@@ -270,6 +277,11 @@ internal class TapRoute(private val terrain: WorldTerrain) {
         while (queue.isNotEmpty() && previous[goal.cell] < 0) {
             val i = queue.removeFirst()
             for (n in terrain.cells[i].links) if (n >= 0 && previous[n] < 0) {
+                if (cattle != null) {
+                    val from = if (i == start.cell) start else center(i)
+                    val to = if (n == goal.cell) goal else center(n)
+                    if (!clearSegment(from, to, cattle)) continue
+                }
                 previous[n] = i
                 queue.add(n)
             }
@@ -279,14 +291,15 @@ internal class TapRoute(private val terrain: WorldTerrain) {
         waypoints.add(goal)
         var cursor = goal.cell
         while (cursor != start.cell) {
-            waypoints.addFirst(center(cursor))
+            if (cattle == null || cursor != goal.cell) waypoints.addFirst(center(cursor))
             cursor = previous[cursor]
         }
-        waypoints.addFirst(center(start.cell))
+        if (cattle == null) waypoints.addFirst(center(start.cell))
+        if (!smooth) return waypoints.toList()
         var anchor = start
         var last = start
         for (point in waypoints) {
-            if (!clearSegment(anchor, point)) {
+            if (!clearSegment(anchor, point, cattle)) {
                 path.add(last)
                 anchor = last
             }
@@ -299,7 +312,7 @@ internal class TapRoute(private val terrain: WorldTerrain) {
     fun advance(walker: WorldWalker, dt: Float, lift: Float, collect: (Int) -> Unit): Boolean {
         var remaining = dt.coerceIn(0f, .25f)
         while (remaining > 0f && active) {
-            val leg = legs.first()
+            val leg = leg ?: break
             val next = leg.points[nextIndex]
             val dx = next.x - walker.x
             val dz = next.z - walker.z
@@ -307,24 +320,40 @@ internal class TapRoute(private val terrain: WorldTerrain) {
             if (length < .00001f) {
                 nextIndex++
                 if (nextIndex == leg.points.size) {
-                    legs.removeFirst()
-                    nextIndex = 0
-                    if (legs.isEmpty()) taps = 0
+                    clear()
                 }
                 continue
             }
-            val speed = walker.pace(.85f) / WORLD_SCALE
+            val speed = walker.pace(TAP_TRAVEL_STRENGTH) / WORLD_SCALE
             val step = minOf(remaining, length / speed, terrain.cell * .1f / speed)
             val oldX = walker.x
             val oldZ = walker.z
-            walker.advance(dx / length, dz / length, .85f, step, lift, collect)
+            walker.advance(dx / length, dz / length, TAP_TRAVEL_STRENGTH, step, lift, collect)
             remaining -= step
+            if (walker.touchedCow) {
+                val start = routeStart(walker)
+                val points = plan(start, leg.points.last(), smooth = true, cattle = walker.cattle)
+                if (points.isEmpty()) clear()
+                else {
+                    this.leg = RouteLeg(start, points)
+                    nextIndex = 0
+                    followingCenters = false
+                }
+                break
+            }
             if (walker.x == oldX && walker.z == oldZ) {
                 // A sub-ULP tail after a waypoint cannot move a Float coordinate.
                 // Keep the route and spend the next frame's full movement budget.
                 if (step * speed < .00001f) break
-                clear()
-                break
+                if (followingCenters) { clear(); break }
+                // A diagonal shortcut can graze a corner differently at a different frame rate.
+                // Rejoin the linked tile centers from the actual position before retrying the goal.
+                val start = routeStart(walker)
+                val points = plan(start, leg.points.last(), smooth = false)
+                if (points.isEmpty()) { clear(); break }
+                this.leg = RouteLeg(start, points)
+                nextIndex = 0
+                followingCenters = true
             }
         }
         return active

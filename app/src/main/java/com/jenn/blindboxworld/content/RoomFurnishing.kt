@@ -1,5 +1,6 @@
 package com.jenn.blindboxworld.content
 
+import com.jenn.blindboxworld.R
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -15,16 +16,37 @@ internal data class Furnishing(
     val origin: RoomSpot? = null, val wall: Boolean = false, val tabletop: Boolean = false,
     val price: Int = 0, val thumbnail: Int = 0, val category: String = "", val baseYaw: Float = 0f,
 ) {
-    val movable get() = id !in roomStations && id != "piggy-bank"
-    val swappableArt get() = category in setOf("frame", "art") || id in setOf("ochre-canvas", "unboxing-print", "slop-print", "capybara-print")
-    val blocksWalk get() = !wall && id != "wool-rug" && category != "rug"
-    val asset get() = if (id.startsWith("art:")) "furniture/painting_${id.removePrefix("art:").replace('-', '_')}.glb"
-                      else "furniture/$id.glb"
+    val modelId get() = id.substringBefore('#')
+    val movable get() = modelId !in roomStations && modelId != "piggy-bank"
+    val swappableArt get() = category in setOf("frame", "art") || modelId in setOf("ochre-canvas", "unboxing-print", "slop-print", "capybara-print")
+    // Distance from the model pivot to its mounting face, measured along local -Z.
+    val mountingDepth get() = when {
+        modelId == "ochre-canvas" -> .077f
+        modelId in setOf("unboxing-print", "slop-print", "capybara-print") -> .027f
+        category == "art" -> .029f
+        modelId == "ref02_02" -> .021f
+        modelId in setOf("petite_maple_frame", "gallery_oak_frame", "salon_gilt_frame") -> .023f
+        else -> depth / 2
+    }
+    val blocksWalk get() = !wall && modelId != "wool-rug" && category != "rug"
+    val family get() = when {
+        modelId == "chair" || modelId.startsWith("chair-") -> "chair"
+        modelId in setOf("mushroom","arc-lamp","table-globe","sofa-lamp","orb") -> "lamp"
+        modelId in setOf("coffee-table","dining-table") -> "table"
+        modelId in setOf("console","sideboard","ref06_17") -> "shelf"
+        modelId.startsWith("laurel-") -> "plant"
+        modelId in setOf("ottoman","ref03_07","ref06_22") -> "pouf"
+        modelId == "wool-rug" -> "rug"
+        swappableArt || modelId == "convex-mirror" -> "frame"
+        else -> category.ifEmpty { modelId }
+    }
+    val asset get() = if (modelId.startsWith("art:")) "furniture/painting_${modelId.removePrefix("art:").replace('-', '_')}.glb"
+                      else "furniture/$modelId.glb"
 }
 
 private fun built(id: String, title: String, x: Float, y: Float, z: Float, w: Float, h: Float, d: Float,
-                  wall: Boolean = false, tabletop: Boolean = false, yaw: Float = 0f) =
-    Furnishing(id,title,w,h,d,RoomSpot(x,y,z),wall,tabletop,baseYaw = yaw)
+                  wall: Boolean = false, tabletop: Boolean = false, yaw: Float = 0f, thumbnail: Int = 0) =
+    Furnishing(id,title,w,h,d,RoomSpot(x,y,z),wall,tabletop,baseYaw = yaw, thumbnail = thumbnail)
 
 internal val loftPieces = listOf(
     built("stand","Display stand",0f,0f,-1.7f,.56f,1.21f,.56f),
@@ -37,7 +59,7 @@ internal val loftPieces = listOf(
     built("speaker-right","Walnut speaker",1.95f,0f,-4.15f,.32f,.64f,.38f),
     built("arc-lamp","Arc lamp",-2.75f,0f,-3.95f,.40f,1.99f,.40f),
     built("sofa","Channel sofa",2.14f,0f,-1.69f,3.06f,.83f,1.09f),
-    built("wool-rug","Loop wool rug",2.06f,0f,-.67f,3.96f,.03f,2.76f),
+    built("wool-rug","Loop wool rug",1.80f,0f,-.67f,4.48f,.03f,2.76f),
     built("coffee-table","Glass coffee table",2.10f,0f,-.33f,1.57f,.50f,.69f),
     built("piggy-bank","Piggy bank",2.08f,.412f,-.27f,.22f,.22f,.34f,tabletop=true),
     built("chair","Window lounge chair",-3.22f,0f,.58f,.71f,.90f,.82f),
@@ -53,23 +75,32 @@ internal val loftPieces = listOf(
     built("chair-b","Dining chair",1.71f,0f,2.61f,.45f,.83f,.44f),
     built("chair-c","Dining chair",.61f,0f,3.93f,.45f,.83f,.44f),
     built("chair-d","Dining chair",1.71f,0f,3.93f,.45f,.83f,.44f),
-    built("ochre-canvas","Earth study in ochre",4.18f,1.88f,-1.48f,1.28f,1.53f,.08f,wall=true,yaw=-90f),
-    built("unboxing-print","Unboxing print",-.62f,1.47f,-4.36f,.67f,.91f,.04f,wall=true),
-    built("slop-print","Slop print",.92f,1.98f,-4.36f,.71f,.99f,.04f,wall=true),
-    built("capybara-print","Capybara print",.10f,2.48f,-4.36f,.45f,.55f,.04f,wall=true),
+    built("ochre-canvas","Earth study in ochre",4.18f,1.88f,-1.48f,1.28f,1.53f,.08f,wall=true,yaw=-90f,thumbnail=R.drawable.loft_ochre_canvas),
+    built("unboxing-print","Unboxing print",-.62f,1.47f,-4.36f,.67f,.91f,.04f,wall=true,thumbnail=R.drawable.loft_unboxing_print),
+    built("slop-print","Slop print",.92f,1.98f,-4.36f,.71f,.99f,.04f,wall=true,thumbnail=R.drawable.loft_slop_print),
+    built("capybara-print","Capybara print",.10f,2.48f,-4.36f,.45f,.55f,.04f,wall=true,thumbnail=R.drawable.loft_capybara_print),
     built("calendar","Wall calendar",2.25f,1.32f,-4.38f,.36f,.57f,.03f,wall=true),
     built("convex-mirror","Convex mirror",-1.72f,2.58f,-4.35f,.43f,.43f,.09f,wall=true)
 )
 
-internal data class DecorPose(val at: RoomSpot, val yaw: Float = 0f, val support: String = "") {
-    fun encode() = "${at.encode()}|$yaw|$support"
+internal data class DecorPose(val at: RoomSpot, val yaw: Float = 0f, val support: String = "", val wallTurns: Int = 0) {
+    fun widthOf(i: Furnishing) = if (swapsAxes(i)) i.depth else i.width
+    fun depthOf(i: Furnishing) = if (swapsAxes(i)) i.width else i.depth
+    private fun swapsAxes(i: Furnishing) = !i.wall && kotlin.math.round(yaw / 90f).toInt() % 2 != 0
+    fun wallWidth(i: Furnishing) = if (wallTurns % 2 == 0) i.width else i.height
+    fun wallHeight(i: Furnishing) = if (wallTurns % 2 == 0) i.height else i.width
+    fun carryPoint(point: RoomSpot, to: DecorPose): RoomSpot {
+        val (x,z) = rotY(point.x-at.x, point.z-at.z, to.yaw-yaw)
+        return RoomSpot(to.at.x+x, to.at.y+point.y-at.y, to.at.z+z)
+    }
+    fun encode() = "${at.encode()}|$yaw|$support|$wallTurns"
     companion object {
         fun decode(value: String?): DecorPose? {
             val parts = value?.split('|') ?: return null
             val xyz = parts[0].split(',').map { it.toFloatOrNull() ?: return null }
             if (xyz.size != 3 || xyz.any { !it.isFinite() } || abs(xyz[0])>4.4f || xyz[1] !in 0f..4.24f || abs(xyz[2])>4.45f) return null
             val yaw = parts.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
-            return DecorPose(RoomSpot(xyz[0],xyz[1],xyz[2]),yaw,parts.getOrNull(2).orEmpty())
+            return DecorPose(RoomSpot(xyz[0],xyz[1],xyz[2]),yaw,parts.getOrNull(2).orEmpty(), parts.getOrNull(3)?.toIntOrNull()?.mod(4) ?: 0)
         }
     }
 }
@@ -83,7 +114,7 @@ private fun furnitureCatalogue(context: Context): List<Furnishing> =
             val id = row.getString(0)
             val kind = row.getString(2)
             Furnishing(id,row.getString(1),row.getDouble(5).toFloat(),row.getDouble(6).toFloat(),row.getDouble(7).toFloat(),
-                wall=kind=="frame",tabletop=kind in listOf("lamp","vase","sculpt","plant"),price=row.getInt(4),
+                wall=kind=="frame",tabletop=(kind in listOf("vase","sculpt","plant") || kind=="lamp" && row.getDouble(6)<1.0),price=row.getInt(4),
                 thumbnail=context.resources.getIdentifier("room_$id","drawable",context.packageName),category=kind)
         }
     }
@@ -92,15 +123,30 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
 
     val artworks = FIGURE_IDS.map { Furnishing("art:$it", "${nameOf(it)} painting", .46f,.775f,.045f,
         wall=true, thumbnail=worldPaintingArt(it), category="art") }
-    val pieces = (loftPieces + catalogue + artworks).associateBy { it.id }
+    private val products = (loftPieces + catalogue + artworks).associateBy { it.id }
     var purchased by mutableStateOf(prefs.getStringSet("roomFurniture",emptySet()).orEmpty().toSet())
         private set
+    var pieces by mutableStateOf(products + purchased.filter { '#' in it }.mapNotNull { id ->
+        products[id.substringBefore('#')]?.copy(id = id, origin = null)?.let { id to it }
+    }.toMap())
+        private set
+    var framedArtwork by mutableStateOf(purchased.mapNotNull { id ->
+        prefs.getString("frameArtwork.$id", null)?.takeIf { (products[it]?.thumbnail ?: 0) != 0 }?.let { id to it }
+    }.toMap())
+        private set
+
+    fun ownedCopies(item: Furnishing) = pieces.values.filter { it.modelId == item.modelId && own(it.id) }
+
     var saved by mutableStateOf(pieces.keys.mapNotNull { id -> DecorPose.decode(prefs.getString("decor.$id",null))?.let { id to it } }.toMap())
         private set
     var shopOpen by mutableStateOf(false)
         private set
     var selected by mutableStateOf<String?>(null)
     var carrying by mutableStateOf<String?>(null)
+        private set
+    var quarterTurns by mutableStateOf(0)
+        private set
+    var replacement by mutableStateOf<String?>(null)
         private set
     var target by mutableStateOf<DecorTarget?>(null)
         private set
@@ -111,16 +157,16 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         private set
     val storedPieces get() = loftPieces.filter { it.id in storedOriginals && it.id !in sold }
     val storedArtwork get() = storedPieces.filter { it.wall }
-    fun buyPrice(item: Furnishing) = item.price.takeIf { it > 0 } ?: 6
+    fun buyPrice(item: Furnishing) = item.price.takeIf { it > 0 } ?: if (item.category == "art") 6 else 12
     fun salePrice(item: Furnishing) = max(1, buyPrice(item) / 2)
     fun sell(id: String, balance: Int, returnedFigures: Set<String>, onBalance: (Int) -> Unit): Boolean {
         val item = pieces[id] ?: return false
         if (!item.movable || id !in placedIds || carrying != null) return false
         val next = balance + salePrice(item)
-        val stock = sold + id
+        val stock = if (id == item.modelId) sold + id else sold
         val stored = storedOriginals.toMutableSet()
         val remaining = saved.toMutableMap()
-        val edit = prefs.edit().remove("decor.$id").remove("firstDecor.$id")
+        val edit = prefs.edit().remove("decor.$id").remove("firstDecor.$id").remove("frameArtwork.$id")
         remaining.remove(id)
         for (child in placedIds.filter { pose(it).support == id }) {
             if (!pieces.getValue(child).movable) {
@@ -139,32 +185,79 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         storedOriginals = stored
         sold = stock
         purchased = purchased - id
+        framedArtwork = framedArtwork - id
+        if (id != item.modelId) pieces = pieces - id
         saved = remaining
         selected = null
         onBalance(next)
         return true
     }
-    val placedIds get() = (loftPieces.map { it.id }.filterNot { it in storedOriginals || it in sold } + saved.keys).distinct()
+    val placedIds get() = (loftPieces.map { it.id } + saved.keys).distinct()
+        .filterNot { it in storedOriginals || it in sold }
     fun openArtSwap(id: String) {
         if (carrying != null || id !in placedIds || pieces[id]?.swappableArt != true) return
         swapSource = id
         selected = null
         shopOpen = true
     }
+    private var lastSwappedOut by mutableStateOf(prefs.getString("lastSwappedOutArt", null))
+    val artLibrary get() = (loftPieces.filter { it.swappableArt } + catalogue.filter { it.category == "frame" } +
+        artworks + loftPieces.filter { it.wall && !it.swappableArt && it.movable })
+        .sortedBy { it.id != lastSwappedOut }
+
+    val swapChoices: List<Furnishing> get() {
+        val hanging = placedIds.toSet()
+        if (pieces[swapSource]?.category == "frame") return pieces.values.filter {
+            it.swappableArt && it.category != "frame" && it.thumbnail != 0 && own(it.id) &&
+                it.modelId != framedArtwork[swapSource]
+        }.distinctBy { it.modelId }.sortedBy { it.modelId != lastSwappedOut }
+        return pieces.values.filter { it.id != swapSource && it.swappableArt && own(it.id) }
+            .sortedWith(compareBy({ it.id != lastSwappedOut }, { it.id in hanging }))
+    }
+
+    private fun mountedInSlot(art: Furnishing, previous: Furnishing): DecorPose {
+        val slot = pose(previous.id)
+        val (dx, dz) = rotY(0f, art.mountingDepth - previous.mountingDepth, slot.yaw)
+        return slot.copy(at = slot.at.copy(x = slot.at.x + dx, z = slot.at.z + dz))
+    }
+
+    private fun swapDestination(replacement: String): DecorPose? {
+        val source = swapSource ?: return null
+        val next = pieces[replacement] ?: return null
+        if (source !in placedIds || source == replacement || !next.swappableArt || !own(replacement)) return null
+        if (pieces.getValue(source).category == "frame") {
+            return pose(source).takeIf { next.category != "frame" && next.thumbnail != 0 && framedArtwork[source] != next.modelId }
+        }
+        return mountedInSlot(next, pieces.getValue(source)).takeIf { wallClear(next, it, setOf(source, replacement)) }
+    }
+
+    fun canSwapArt(replacement: String) = swapDestination(replacement) != null
+
     fun swapArt(replacement: String): Boolean {
         val source = swapSource ?: return false
-        val next = pieces[replacement] ?: return false
-        if (source !in placedIds || source == replacement || !next.swappableArt || !own(replacement)) return false
-        val destination = pose(source)
-        // An already displayed piece trades places; a loose one returns the former picture to the library.
-        val former = if (replacement in placedIds) pose(replacement) else null
-        val ignored = setOf(source, replacement)
-        if (!wallClear(next, destination, ignored) ||
-            former != null && !wallClear(pieces.getValue(source), former, ignored)) return false
+        val destination = swapDestination(replacement) ?: return false
+        val old = pieces.getValue(source)
+        val next = pieces.getValue(replacement)
+        if (old.category == "frame") {
+            val previous = framedArtwork[source]
+            prefs.edit().putString("frameArtwork.$source", next.modelId)
+                .putString("lastSwappedOutArt", previous).apply()
+            framedArtwork = framedArtwork + (source to next.modelId)
+            lastSwappedOut = previous
+            closeShop()
+            return true
+        }
+        // If the outgoing frame fits the other slot, trade places. Otherwise keep it in the library.
+        val former = if (replacement in placedIds) mountedInSlot(old, next).takeIf {
+            wallClear(old, it, setOf(source, replacement)) && !wallOverlap(old, it, next, destination)
+        } else null
         val originals = (storedOriginals - replacement).toMutableSet()
         val positions = saved.toMutableMap()
         positions[replacement] = destination
         val edit = prefs.edit().putString("decor.$replacement", destination.encode())
+        if (next.origin == null && !prefs.contains("firstDecor.$replacement")) {
+            edit.putString("firstDecor.$replacement", (saved[replacement] ?: destination).encode())
+        }
         if (former != null) {
             positions[source] = former
             edit.putString("decor.$source", former.encode())
@@ -173,11 +266,12 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             if (pieces.getValue(source).origin != null) originals.add(source)
             edit.remove("decor.$source")
         }
-        edit.putStringSet("storedRoomArt", originals).apply()
+        edit.putStringSet("storedRoomArt", originals).putString("lastSwappedOutArt", source).apply()
+        lastSwappedOut = source
         storedOriginals = originals
         saved = positions
         closeShop()
-        selected = replacement
+        selected = null
         return true
     }
     fun openShop() { if (carrying == null) { selected = null; shopOpen = true } }
@@ -185,15 +279,30 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     fun earned(id: String) = id.removePrefix("art:") in prefs.getStringSet("worldPaintings",emptySet()).orEmpty()
     fun own(id: String) = id !in sold && (id in purchased || pieces[id]?.origin != null || id.startsWith("art:") && earned(id))
 
+    fun purchaseCopy(id: String, balance: Int, onBalance: (Int) -> Unit) {
+        val product = products[pieces[id]?.modelId] ?: return
+        if (carrying != null || !product.movable || balance < buyPrice(product)) return
+        if (!own(product.id)) {
+            buyOrCarry(product.id, balance, onBalance)
+            return
+        }
+        if (product.category == "art") return
+        val copyId = "${product.id}#${java.util.UUID.randomUUID()}"
+        val copy = product.copy(id = copyId, origin = null)
+        pieces = pieces + (copyId to copy)
+        buyOrCarry(copyId, balance, onBalance)
+    }
+
     /** Coin debit and inventory grant share the same preferences transaction. */
     fun buyOrCarry(id: String, balance: Int, onBalance: (Int) -> Unit) {
         val item = pieces[id] ?: return
         if (carrying != null || !item.movable) return
         if (!own(id)) {
             val price = buyPrice(item)
-            if ((item.price <= 0 && id !in sold) || balance < price) return
+            if ((item.price <= 0 && id == item.modelId && id !in sold) || balance < price) return
             val next = purchased + id
-            val edit = prefs.edit().putInt("coins",balance-price).putStringSet("roomFurniture", next)
+            val edit = prefs.edit().putInt("placementRefund.$id", if (id in sold) -price else price)
+                .putInt("coins",balance-price).putStringSet("roomFurniture", next)
             if (item.origin != null) {
                 storedOriginals = storedOriginals + id
                 edit.putStringSet("storedRoomArt", storedOriginals)
@@ -207,9 +316,95 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     }
     fun begin(id: String) {
         if (pieces[id]?.movable != true || !own(id) || carrying != null) return
-        selected=null;shopOpen=false;target=null;carrying=id
+        quarterTurns=0;replacement=null;selected=null;shopOpen=false;target=null;carrying=id
     }
-    fun cancel() { carrying=null;target=null;selected=null }
+    // The signed receipt remembers whether a return must also restore a previously sold item.
+    val returnAmount get() = carrying?.let { abs(prefs.getInt("placementRefund.$it", 0)) } ?: 0
+    fun returnPurchase(balance: Int, onBalance: (Int) -> Unit): Boolean {
+        val id = carrying ?: return false
+        val receipt = prefs.getInt("placementRefund.$id", 0)
+        if (receipt == 0 || id in placedIds) return false
+        val nextBalance = balance + abs(receipt)
+        val stock = purchased - id
+        val previousSold = if (receipt < 0) sold + id else sold
+        val stored = storedOriginals - id
+        prefs.edit().remove("placementRefund.$id").putStringSet("roomFurniture", stock)
+            .putStringSet("soldRoomDecor", previousSold).putStringSet("storedRoomArt", stored)
+            .putInt("coins", nextBalance).apply()
+        sold = previousSold
+        storedOriginals = stored
+        purchased = stock
+        if (pieces[id]?.modelId != id) pieces = pieces - id
+        cancel()
+        onBalance(nextBalance)
+        return true
+    }
+    fun cancel() {
+        carrying?.let { if (prefs.contains("placementRefund.$it")) prefs.edit().remove("placementRefund.$it").apply() }
+        carrying=null;target=null;selected=null;replacement=null;quarterTurns=0 }
+
+    fun rotate(step: Int) {
+        if (carrying == null || step !in listOf(-1,1)) return
+        quarterTurns = (quarterTurns + step).mod(4)
+        target = null
+    }
+
+    fun oriented(item: Furnishing, base: DecorPose): DecorPose = if (item.wall)
+        base.copy(wallTurns = (base.wallTurns + quarterTurns).mod(4))
+    else base.copy(yaw = (base.yaw + 90f * quarterTurns).mod(360f))
+
+    private fun figureFits(item: Furnishing, p: DecorPose, figures: Collection<RoomSpot>) = figures.none {
+        abs(p.at.x-it.x)<p.widthOf(item)/2+.07f && abs(p.at.z-it.z)<p.depthOf(item)/2+.07f &&
+            it.y < p.at.y+item.height && it.y+.2f > p.at.y
+    }
+
+    fun replacementPose(other: String, figures: Collection<RoomSpot>): DecorPose? {
+        val item = pieces[carrying] ?: return null
+        val old = pieces[other] ?: return null
+        if (item.id in placedIds || other !in placedIds || !old.movable || item.family != old.family ||
+            item.wall != old.wall || placedIds.any { pose(it).support == other }) return null
+        if (surfaces().any { s -> s.id == other && figures.any { it.x in s.x && it.z in s.z && abs(it.y-s.y)<.03f } }) return null
+        val dest = oriented(item, if (item.swappableArt && old.swappableArt) mountedInSlot(item, old) else pose(other))
+        return dest.takeIf { if (item.wall) wallClear(item,it,setOf(other))
+            else fitsAt(item,it,other) && figureFits(item,it,figures) }
+    }
+
+    fun chooseReplacement(other: String, figures: Collection<RoomSpot>): Boolean {
+        if (replacementPose(other,figures) == null) return false
+        replacement = other
+        target = null
+        return true
+    }
+
+    fun confirmReplacement(figures: Collection<RoomSpot>): Boolean {
+        val id = carrying ?: return false
+        val other = replacement ?: return false
+        val next = replacementPose(other,figures) ?: return false
+        val stored = (storedOriginals - id).let { if (pieces.getValue(other).origin != null) it + other else it }
+        val edit = prefs.edit().remove("placementRefund.$id").remove("decor.$other").putString("decor.$id", next.encode())
+        if (pieces.getValue(id).origin == null && !prefs.contains("firstDecor.$id")) edit.putString("firstDecor.$id",next.encode())
+        edit.putStringSet("storedRoomArt",stored).apply()
+        storedOriginals = stored
+        saved = saved - other + (id to next)
+        cancel()
+        return true
+    }
+
+    fun inPlacePose(figures: Collection<RoomSpot>): DecorPose? {
+        val item = pieces[carrying] ?: return null
+        if (item.id !in placedIds || quarterTurns == 0) return null
+        val next = oriented(item,pose(item.id))
+        val otherFigures = figures.filterNot { f -> surfaces().any { it.id == item.id &&
+            f.x in it.x && f.z in it.z && abs(f.y-it.y)<.03f } }
+        return next.takeIf { if (item.wall) wallClear(item,it,setOf(item.id))
+            else fitsAt(item,it,item.id) && figureFits(item,it,otherFigures) }
+    }
+
+    fun selectInPlace(figures: Collection<RoomSpot>): Boolean {
+        val next = inPlacePose(figures) ?: return false
+        target = DecorTarget(next,true)
+        return true
+    }
     private fun authored(id: String): DecorPose {
         val piece = pieces.getValue(id)
         if (id == "piggy-bank") {
@@ -229,19 +424,19 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     fun spot(id: String) = pose(id).at
     fun hasRecordControls(id: String?) = id == "record-player" || id == "vinyl-rack" ||
         (id != null && pose("record-player").support == id)
-    fun visualPose(id: String) = pose(id)
+    fun visualPose(id: String) = if (id == carrying && quarterTurns != 0) oriented(pieces.getValue(id), pose(id)) else pose(id)
     fun visibleAtAim(id: String) = id in placedIds
     fun visualSpot(id: String)=visualPose(id).at
     fun putDown(alsoPersist:(SharedPreferences.Editor,RoomSpot,RoomSpot)->Unit = { _,_,_ -> }): Boolean {
         val id=carrying ?: return false
         val next=target?.takeIf { it.allowed }?.pose ?: return false
-        val old=spot(id);val moved=mutableMapOf(id to next)
+        val before=pose(id);val moved=mutableMapOf(id to next)
         // Resting accessories travel with their supporting furniture until individually lifted.
         for (other in placedIds) if (other!=id && pose(other).support==id) {
-            val o=pose(other);val p=o.at
-            moved[other]=if (!pieces.getValue(other).movable) o.copy(support="") else o.copy(at=RoomSpot(p.x+next.at.x-old.x,p.y+next.at.y-old.y,p.z+next.at.z-old.z))
+            val o=pose(other)
+            moved[other]=if (!pieces.getValue(other).movable) o.copy(support="") else o.copy(at=before.carryPoint(o.at,next), yaw=o.yaw+next.yaw-before.yaw)
         }
-        val edit=prefs.edit()
+        val edit=prefs.edit().remove("placementRefund.$id")
         if (pieces.getValue(id).origin == null && !prefs.contains("firstDecor.$id"))
             edit.putString("firstDecor.$id", (saved[id] ?: next).encode())
         moved.forEach { (k,v)->edit.putString("decor.$k",v.encode()) }
@@ -249,7 +444,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             storedOriginals = storedOriginals - id
             edit.putStringSet("storedRoomArt", storedOriginals)
         }
-        alsoPersist(edit,old,next.at)
+        alsoPersist(edit,before.at,next.at)
         edit.apply()
         saved=saved+moved;cancel();return true
     }
@@ -258,13 +453,13 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
 
     fun obstacles() = placedIds.mapNotNull { id ->
         val i=pieces.getValue(id);val p=spot(id)
-        if (id==carrying || pose(id).support==carrying && carrying!=null || !i.blocksWalk || p.y>.56f) null
-        else FloorObstacle(p.x,p.z,i.width,i.depth)
+        if (!i.blocksWalk || p.y>.56f) null
+        else FloorObstacle(p.x,p.z,pose(id).widthOf(i),pose(id).depthOf(i))
     }
     fun shelfSpot(occupied: Collection<RoomSpot>): RoomSpot? {
-        val at=spot("console")
+        val shelf = pose("console")
         return SHELF_SLOTS.asSequence()
-            .map { RoomSpot(it.x+at.x,it.y+at.y,it.z+at.z+4.12f) }
+            .map { authored("console").carryPoint(RoomSpot(it.x,it.y,it.z),shelf) }
             .firstOrNull { slot ->
                 occupied.none { abs(it.x-slot.x)<.15f && abs(it.y-slot.y)<.11f && abs(it.z-slot.z)<.14f } &&
                     placedIds.none { other ->
@@ -272,14 +467,14 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
                             val item=pieces.getValue(other)
                             val p=spot(other)
                             !item.wall && p.y+item.height>slot.y+.015f && p.y<slot.y+.12f &&
-                                abs(slot.x-p.x)<item.width*.5f+.055f && abs(slot.z-p.z)<item.depth*.5f+.055f
+                                abs(slot.x-p.x)<pose(other).widthOf(item)*.5f+.055f && abs(slot.z-p.z)<pose(other).depthOf(item)*.5f+.055f
                         }
                     }
             }
     }
     fun surfaces(): List<PlacementSurface> = placedIds.flatMap { id ->
         val p=spot(id);val i=pieces.getValue(id)
-        val heights=when(id) {
+        val heights=when(i.modelId) {
             "console" -> listOf(.905f,.416f,.106f)
             "coffee-table" -> listOf(.412f)
             "dining-table" -> listOf(.785f)
@@ -288,7 +483,8 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             "ottoman" -> listOf(.331f)
             else -> if (i.category=="table" || i.category=="shelf") listOf(i.height) else emptyList()
         }
-        heights.map { PlacementSurface((p.x-i.width*.48f)..(p.x+i.width*.48f),(p.z-i.depth*.48f)..(p.z+i.depth*.48f),p.y+it,id) }
+        val w=pose(id).widthOf(i)*.48f; val d=pose(id).depthOf(i)*.48f
+        heights.map { PlacementSurface((p.x-w)..(p.x+w),(p.z-d)..(p.z+d),p.y+it,id) }
     }
     fun placementOptions(id: String, figures: Collection<RoomSpot>): List<DecorPose> {
         val item = pieces.getValue(id)
@@ -302,7 +498,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
                 candidates += DecorPose(RoomSpot(u, y, 4.39f-item.depth/2), 180f)
             }
         } else {
-            if (item.tabletop) for (s in surfaces().filter { it.id != id && it.y >= .38f && it.id !in listOf("chair", "ottoman") }) {
+            if (item.tabletop) for (s in surfaces().filter { it.id != id && it.y >= .38f && pieces[it.id]?.modelId !in listOf("chair", "ottoman") }) {
                 for (u in listOf(.5f,.2f,.8f)) for (v in listOf(.5f,.25f,.75f))
                     candidates += DecorPose(RoomSpot(s.x.start+(s.x.endInclusive-s.x.start)*u, s.y,
                         s.z.start+(s.z.endInclusive-s.z.start)*v), support=s.id)
@@ -310,25 +506,35 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             val floor = mutableListOf<DecorPose>()
             for (i in -10..10) for (j in -10..10)
                 floor += DecorPose(RoomSpot(i*.38f,.002f,j*.38f))
-            // Keep broad floor pieces near the perimeter and the middle passage open.
-            candidates += floor.sortedBy { p ->
-                val x = abs(p.at.x); val z = abs(p.at.z)
-                if (item.category == "rug" || id == "wool-rug") {
-                    minOf(hypot(p.at.x-spot("sofa").x,p.at.z-spot("sofa").z-.6f),
-                        hypot(p.at.x-spot("dining-table").x,p.at.z-spot("dining-table").z))
-                }
-                else minOf(4.24f-x-item.width/2,4.40f-z-item.depth/2) + if (x < .8f) 1f else 0f
-            }
+            val table = spot("coffee-table")
+            val dining = spot("dining-table")
+            val anchors = listOf(FloorPoint(table.x,table.z+1.35f),FloorPoint(table.x-1.9f,table.z+.20f),
+                FloorPoint(-1.55f,1.3f),FloorPoint(dining.x-1.9f,dining.z-.25f))
+            candidates += floor.sortedBy { p -> anchors.minOf { hypot(p.at.x-it.x,p.at.z-it.z) } }
+
         }
         val legal = mutableListOf<DecorPose>()
         val original = spot(id)
-        for (p in candidates) {
+        val seating = item.family in listOf("chair","pouf")
+        val sofa = pose("sofa")
+        val bufferedSeat = if (seating) item.copy(width=item.width+.20f,depth=item.depth+.20f) else null
+        for (candidate in candidates) {
+            val p = oriented(item, if (item.wall) candidate.copy(wallTurns=pose(id).wallTurns)
+                else candidate.copy(yaw=pose(id).yaw))
             val a = p.at
             if (id in placedIds && hypot(a.x-original.x,a.z-original.z)<.35f && abs(a.y-original.y)<.3f) continue
             if (!(if (item.wall) wallClear(item,p,setOf(id)) else fitsAt(item,p,id))) continue
-            if (!item.wall && figures.any { abs(a.x-it.x)<item.width/2+.07f && abs(a.z-it.z)<item.depth/2+.07f &&
-                    it.y<a.y+item.height && it.y+.2f>a.y }) continue
-            if (!item.wall && abs(a.x-CornerShop.at.x)<item.width/2+.8f && abs(a.z-CornerShop.at.z)<item.depth/2+.5f) continue
+            if (!item.wall && !figureFits(item,p,figures)) continue
+            if (!item.wall && p.support.isEmpty()) {
+                val w = p.widthOf(item)/2; val d = p.depthOf(item)/2
+                if (abs(a.x-CornerShop.at.x)<w+.88f && a.z+d>2.08f) continue
+                if (bufferedSeat != null) {
+                    val (across,front) = rotY(a.x-sofa.at.x,a.z-sofa.at.z,-sofa.yaw)
+                    if (abs(a.x)+w>3.75f || abs(a.z)+d>3.88f ||
+                        ("sofa" in placedIds && front<0f && abs(across)<pieces.getValue("sofa").width/2+w+.30f) ||
+                        !fitsAt(bufferedSeat,p,id)) continue
+                }
+            }
             legal += p
         }
         val result = mutableListOf<DecorPose>()
@@ -339,9 +545,8 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             // Prefer several supporting pieces for small decor before considering floor sites.
             val surfaces = pool.filter { it.support.isNotEmpty() && result.none { used -> used.support == it.support } }
             val choices = surfaces.ifEmpty { pool }
-            val next = if (result.isEmpty()) choices.firstOrNull() else choices.maxByOrNull { p ->
-                result.minOf { hypot(it.at.x-p.at.x,it.at.z-p.at.z) }
-            }
+            val next = choices.firstOrNull { p -> result.all { hypot(it.at.x-p.at.x,it.at.z-p.at.z)>=2f } }
+                ?: choices.firstOrNull()
             if (next == null) break
             result += next
             legal.remove(next)
@@ -355,8 +560,8 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     }
     fun fitsAt(item: Furnishing, pose: DecorPose, ignored: String?): Boolean {
         val (x, y, z) = pose.at
-        val w = item.width / 2
-        val d = item.depth / 2
+        val w = pose.widthOf(item) / 2
+        val d = pose.depthOf(item) / 2
         if (abs(x) + w >= 4.24f || abs(z) + d >= 4.40f || y < 0f || y + item.height > 4.06f) return false
         if (abs(x + 1.88f) < .65f + w && z > 3.48f - d) return false
         if (pose.support.isNotEmpty() && (!item.tabletop || surfaces().none {
@@ -367,10 +572,10 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             val o = pieces.getValue(other)
             val q = this.pose(other)
             // Flat rugs can slide under the legs of floor furniture.
-            if ((item.category == "rug" || item.id == "wool-rug") && o.blocksWalk) return@none false
+            if ((item.category == "rug" || item.modelId == "wool-rug") && o.blocksWalk) return@none false
             other != ignored && other != pose.support && (q.support != ignored || !o.movable) && (o.blocksWalk || (!item.blocksWalk && !item.wall && !o.wall)) &&
                 y < q.at.y + o.height - .015f && (if(needsBase(other)) 0f else q.at.y) < y + item.height - .015f &&
-                abs(x-q.at.x) < w + o.width/2 - .01f && abs(z-q.at.z) < d + o.depth/2 - .01f
+                abs(x-q.at.x) < w + q.widthOf(o)/2 - .01f && abs(z-q.at.z) < d + q.depthOf(o)/2 - .01f
         }
     }
 
@@ -396,15 +601,22 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     private fun wallClear(i: Furnishing, p: DecorPose, ignored: Set<String>): Boolean {
         val a=p.at;val side=p.yaw== -90f;val along=if(side)a.z else a.x
         val limit=if(side)4.24f else 4.19f
-        return a.y-i.height/2 >= .02f && a.y+i.height/2 < 4.06f && abs(along)+i.width/2<limit && !(p.yaw==0f && a.x-i.width/2< -2.85f) &&
-            !(p.yaw==180f && CornerShop.coversDisplay(a.x,a.y,i.width,i.height)) &&
-            !(p.yaw==180f && abs(a.x+1.88f)<.61f+i.width/2 && a.y-i.height/2<2.28f) &&
+        return a.y-p.wallHeight(i)/2 >= .02f && a.y+p.wallHeight(i)/2 < 4.06f && abs(along)+p.wallWidth(i)/2<limit && !(p.yaw==0f && a.x-p.wallWidth(i)/2< -2.85f) &&
+            !(p.yaw==180f && CornerShop.coversDisplay(a.x,a.y,p.wallWidth(i),p.wallHeight(i))) &&
+            !(p.yaw==180f && abs(a.x+1.88f)<.61f+p.wallWidth(i)/2 && a.y-p.wallHeight(i)/2<2.28f) &&
             placedIds.none { other ->
                 val o=pieces.getValue(other);val q=pose(other)
-                other !in ignored && o.wall && q.yaw==p.yaw && abs(q.at.y-a.y)<(i.height+o.height)*.5f+.025f &&
-                    abs((if(side)q.at.z else q.at.x)-along)<(i.width+o.width)*.5f+.025f
+                other !in ignored && o.wall && wallOverlap(i, p, o, q)
             }
     }
+
+    private fun wallOverlap(first: Furnishing, p: DecorPose, second: Furnishing, q: DecorPose): Boolean {
+        if (p.yaw != q.yaw) return false
+        val separation = if (p.yaw == -90f) abs(p.at.z - q.at.z) else abs(p.at.x - q.at.x)
+        return separation < (p.wallWidth(first) + q.wallWidth(second)) / 2 + .025f &&
+            abs(p.at.y - q.at.y) < (p.wallHeight(first) + q.wallHeight(second)) / 2 + .025f
+    }
+
 }
 
 /** Proximity actions follow a nearby object that the user is actually looking at. */

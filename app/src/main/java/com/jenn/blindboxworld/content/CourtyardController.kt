@@ -14,15 +14,56 @@ import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDPose
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sign
 import kotlin.math.sin
+
+// At the displayed rig scale, the source run travels 1.146 m in 1.292 s.
+internal const val TUNG_RUN_METRES_PER_SECOND = .887f
+internal data class GroundGait(val walkPace: Float, val runPace: Float, val enterWalk: Float, val leaveWalk: Float) {
+    fun clip(speed: Float, previous: String) =
+        if (speed < (if (previous == "Walk") leaveWalk else enterWalk)) "Walk" else "Run"
+}
+
+private val tungGait = GroundGait(.247f,TUNG_RUN_METRES_PER_SECOND,.38f,.48f)
+// Planted toe speeds sampled from Cappuccina’s authored tracks at her displayed height.
+internal val cappuccinaGait = GroundGait(.33f,1.06f,.49f,.61f)
+
+// The strawberry rig already completes its running stride at the authored rate.
+internal val strawberlinaGait = GroundGait(.29f, 1.52f, .48f, .60f)
+
+internal fun strawberryGroundRate(speed: Float, motion: String): Float =
+    if (motion == "Walk") (speed / strawberlinaGait.walkPace).coerceIn(.12f,1.10f)
+    else (speed / strawberlinaGait.runPace).coerceIn(.65f,1f)
+
+/** A held stick produces one detent. A held hand or key continues in complete detents. */
+internal class VillaOrbit {
+    private var stickReady = true
+    private var heldSide = 0
+    private var repeatIn = 0f
+
+    fun advance(stick: Float, held: Int, dt: Float): Float {
+        if (abs(stick) < .35f) stickReady = true
+        if (abs(stick) > .68f && stickReady) {
+            stickReady = false
+            return 45f * sign(stick)
+        }
+        repeatIn -= dt
+        val repeat = held != 0 && (held != heldSide || repeatIn <= 0f)
+        heldSide = held
+        if (!repeat) return 0f
+        repeatIn = .65f
+        return 45f * held
+    }
+}
 
 internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val turn: Float = 0f, val pan: Float = 0f, val tilt: Float = 0f)
 
 internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListener {
     val keys = NavigationKeys()
     val actorMoving = androidx.compose.runtime.mutableStateOf(false)
+    var handOrbitSide = 0
     var cameraOrbitMoving = false
     var orbitYaw = 180f
     private val jump = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -49,7 +90,7 @@ internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListe
         val left = data.left?.thumbstickValue
         physical = StickAxes(left?.x ?: 0f, left?.y ?: 0f, data.right?.thumbstickValue?.x ?: 0f)
     }
-    fun clear() { keys.clear(); jump.set(false); exit.set(false); physical = StickAxes(); pad = StickAxes(); zoomAxis = 0f }
+    fun clear() { handOrbitSide = 0; keys.clear(); jump.set(false); exit.set(false); physical = StickAxes(); pad = StickAxes(); zoomAxis = 0f }
 
     fun sample(): StickAxes {
         val sticks = physical
@@ -64,7 +105,7 @@ internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListe
 
 internal fun HMDPose.headingDegrees() = rotation.horizontalHeading()
 internal fun Entity.heading() = components[TransformComponent::class.java]?.quaternion?.horizontalHeading() ?: 0f
-private fun Quat.horizontalHeading(): Float {
+internal fun Quat.horizontalHeading(): Float {
     val f = rotateVector(Vector3(0f, 0f, -1f))
     return Math.toDegrees(atan2(-f.x, -f.z).toDouble()).toFloat()
 }
@@ -81,26 +122,36 @@ internal fun canRunInView(chest: Vector3, wasRunningAllowed: Boolean): Boolean {
 /** The character, scenery, pickups and water share the same capture frame. */
 internal suspend fun driveWorldActor(
     input: CourtyardInput, actor: Entity, terrain: WorldTerrain, destination: WorldDestination?, figure: FigureInfo,
-    garden: Entity, wearables: WorldWearables?, wake: SwimWake, headPose: () -> HMDPose?, canDrive: () -> Boolean,
+    garden: Entity, wearables: WorldWearables?, wake: SwimWake, cattle: CowContacts?, headPose: () -> HMDPose?, canDrive: () -> Boolean,
     onPickup: (Int) -> Unit, onExit: () -> Unit,
 ) {
-    val boundary = WorldBoundary(terrain, garden)
+    // The villa paths and foyer banisters already mark the playable area.
+    val showBoundary = terrain.pondLevel == null && figure.id != "tung-tung-tung" && figure.id != "ballerina-capuccina"
+    val boundary = if (showBoundary) WorldBoundary(terrain, garden) else null
+    val landGait = when (figure.id) {
+        "ballerina-capuccina" -> cappuccinaGait
+        "strawberlina" -> strawberlinaGait
+        "tung-tung-tung" -> tungGait
+        else -> null
+    }
     val playback = mutableListOf<AnimationPlaybackController>()
     val provider = ControllerTrackingProvider()
     val neckDepth = figure.swimNeckHeight?.let { it * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE }
-    val walker = WorldWalker(terrain, neckDepth)
+    val walker = WorldWalker(terrain, neckDepth, cattle)
     destination?.walker = walker
-    input.orbitYaw = figure.spawnOrbit
+    var facing = terrain.entryFacing(figure)
+    input.orbitYaw = 180f - facing
     val replay = WorldRouteReplay(terrain)
     var swimTime = 0f
     var footY = walker.support
     var lift = 0f
     var velocity = 0f
-    var facing = figure.spawnFacing
+    val villaOrbit = if (landGait === tungGait) VillaOrbit() else null
     var turnReady = true
     var inView = true
     var lastMovement = 0L
     var currentMotion = ""
+    var groundMotionSpeed = 0f
     try {
         // Bind the visible rig during the welcome countdown so play starts with controls ready.
         var meshes = actor.findSkinnedMeshEntity(true)
@@ -114,7 +165,7 @@ internal suspend fun driveWorldActor(
             Log.i("WorldControls", "Rig clips: ${clips.keys}")
             mesh to clips
         }
-        val swimMasks = if (figure.id in setOf("secret-capybara-toilet", "niu-lai", "tralalero-tralala"))
+        val swimMasks = if (figure.id in setOf("secret-capybara-toilet", "niu-lai", "tung-tung-tung"))
             meshes.flatMap { it.components[ModelComponent::class.java]?.materials?.filterIsInstance<PhysicallyBasedMaterial>().orEmpty() }
         else emptyList()
         var lastMask = -1
@@ -130,12 +181,18 @@ internal suspend fun driveWorldActor(
             val axes = if (canDrive()) input.sample() else StickAxes()
             val head = headPose()
             if (input.takeExit()) onExit()
-            if (abs(axes.turn) < .35f) turnReady = true
-            val snap = if (turnReady && abs(axes.turn) > .68f) {
-                turnReady = false
-                30f * sign(axes.turn)
-            } else 0f
-            input.orbitYaw = (input.orbitYaw + snap + axes.pan * 80f * dt) % 360f
+            val turn = if (villaOrbit != null) {
+                val held = if (axes.pan != 0f) sign(axes.pan).toInt() else input.handOrbitSide
+                villaOrbit.advance(axes.turn, held, dt)
+            } else {
+                if (abs(axes.turn) < .35f) turnReady = true
+                val snap = if (turnReady && abs(axes.turn) > .68f) {
+                    turnReady = false
+                    30f * sign(axes.turn)
+                } else 0f
+                snap + axes.pan * 80f * dt
+            }
+            input.orbitYaw = (input.orbitYaw + turn).mod(360f)
             val magnitude = hypot(axes.x, axes.forward)
             val strength = ((magnitude - .16f) / .84f).coerceIn(0f, 1f)
             val frameX = walker.x
@@ -146,7 +203,7 @@ internal suspend fun driveWorldActor(
                     canRunInView(it.rotation.conjugate().rotateVector(chest - it.position), inView)
                 } ?: false
             }
-            if (dt > 0f && canDrive() && (inView || WorldVerification.route)) {
+            if (dt > 0f && canDrive()) {
                 if (WorldVerification.route) {
                     replay.advance(walker, dt) { index ->
                         Log.i("WorldVerification", "contact ${figure.id} index=$index cell=${walker.cellIndex}")
@@ -157,7 +214,7 @@ internal suspend fun driveWorldActor(
                     val heading = if (head == null) -input.orbitYaw
                         else garden.convertRotationFrom(head.rotation, null).horizontalHeading()
                     val (dx, dz) = rotY(axes.x / magnitude, -axes.forward / magnitude, heading)
-                    walker.advance(dx, dz, strength, dt, lift, onPickup)
+                    if (inView) walker.advance(dx, dz, strength, dt, lift, onPickup)
                 } else {
                     destination?.advance(walker, dt, lift, onPickup)
                 }
@@ -168,23 +225,30 @@ internal suspend fun driveWorldActor(
                 val delta = ((target - facing + 540f) % 360f) - 180f
                 facing = (facing + delta.coerceIn(-500f * dt, 500f * dt)) % 360f
             }
-            boundary.update(walker.cellIndex, walker.x, walker.z)
-            val swimming = walker.swimming
-            val immersion = if (swimming && neckDepth != null) (walker.waterDepth / neckDepth).coerceIn(0f, 1f) else 0f
+            boundary?.update(walker.cellIndex, walker.x, walker.z)
+            val swimming = figure.alwaysSwimming || walker.swimming
             val support = walker.support
             if (swimming) { lift = 0f; velocity = 0f; swimTime += dt }
             val wasAirborne = lift > 0f
-            if (input.takeJump() && canDrive() && !wasAirborne && !swimming) velocity = 3.4f
+            val jumpPressed = input.takeJump()
+            if (jumpPressed && canDrive() && !wasAirborne && !swimming) velocity = 3.4f
             if (canDrive() && (wasAirborne || velocity > 0f)) {
                 lift = (lift + velocity * dt - 4.9f * dt * dt).coerceAtLeast(0f)
                 velocity = if (lift == 0f) 0f else velocity - 9.8f * dt
             }
             if (canDrive() && (lift != 0f || speed == 0f)) walker.collect(lift, onPickup)
+            cattle?.track(walker.x, walker.support+lift/WORLD_SCALE, walker.z)
+            val previousFootY = footY
+            footY = if (terrain.pondLevel != null) support
+                else maxOf(support, footY + (support - footY) * (dt * 14f).coerceAtMost(1f))
+            val swimPose = if (swimming && neckDepth != null) (walker.waterDepth / neckDepth).coerceIn(0f, 1f) else 0f
+            val bob = if (figure.alwaysSwimming) figure.swimClearance + .018f * sin(swimTime * 1.8f)
+                else swimPose * sin(swimTime * 3.4f) * .015f
+            val submerged = if (terrain.pondLevel != null)
+                ((walker.waterLevel - footY) * WORLD_SCALE - lift - bob).coerceAtLeast(0f)
+                else if (swimming) ((walker.waterLevel - footY) * WORLD_SCALE - .035f).coerceAtLeast(0f) else 0f
             if (swimMasks.isNotEmpty()) {
-                // Preserve a little colour beneath the surface. Follow the rendered body's
-                // eased descent at the bank, including its return to shore.
-                val submerged = if (swimming) (walker.ground + walker.waterDepth - footY) * WORLD_SCALE else 0f
-                val cutoff = ((submerged - .035f).coerceAtLeast(0f) / ACTOR_HEIGHT * 254f).toInt().coerceIn(0, 254)
+                val cutoff = (submerged / ACTOR_HEIGHT * 254f).toInt().coerceIn(0, 254)
                 if (cutoff != lastMask) {
                     swimMasks.forEach { it.setOpacityThreshold(cutoff / 255f) }
                     lastMask = cutoff
@@ -195,13 +259,20 @@ internal suspend fun driveWorldActor(
             input.actorMoving.value = moving || lift > 0f || now-lastMovement < 180_000_000L
             wake.x = walker.x
             wake.z = walker.z
-            wake.level = terrain.cells[walker.cellIndex].water
-            wake.immersion = immersion
+            wake.level = walker.waterLevel
+            wake.immersion = if (terrain.pondLevel != null && neckDepth != null)
+                (submerged / (neckDepth * WORLD_SCALE)).coerceIn(0f, 1f) else swimPose
             wake.moving = moving
+            // Short gaps at course-cell corners must not restart the stride.
+            groundMotionSpeed = if ((landGait === strawberlinaGait || landGait === tungGait) && canDrive() && !swimming && lift == 0f)
+                groundMotionSpeed + (speed-groundMotionSpeed)*(1f-exp(-dt/.065f))
+            else speed
+            val groundMoving = groundMotionSpeed > (if (landGait === strawberlinaGait) .055f else .01f)
             val motion = when {
+                figure.alwaysSwimming -> "Swim"
                 swimming -> if (moving) "Swim" else "Float"
                 lift > 0f -> "Jump"
-                moving -> "Run"
+                groundMoving -> landGait?.clip(groundMotionSpeed,currentMotion) ?: "Run"
                 else -> "Idle"
             }
             val motionChanged = motion != currentMotion
@@ -210,7 +281,8 @@ internal suspend fun driveWorldActor(
                 playback.clear()
                 for ((mesh, clips) in rigs) {
                     val clip = when (motion) {
-                        "Idle", "Float", "Swim" -> clips["Walk"]
+                        "Swim" -> if (figure.alwaysSwimming) clips["Swim"] else clips["Walk"]
+                        "Idle", "Float" -> clips["Walk"]
                         "Jump" -> clips["Jump"] ?: clips["Run"]
                         else -> clips[motion]
                     } ?: continue
@@ -218,32 +290,48 @@ internal suspend fun driveWorldActor(
                     if (motion == "Idle" || motion == "Float") { player.setTime(0f); player.pause() }
                     playback += player
                 }
-                Log.d("WorldControls", "Motion=$motion players=${playback.size}")
+                if (WorldVerification.active && figure.id == "ballerina-capuccina")
+                    Log.i("WorldControls", "Cappuccina clip=$motion players=${playback.size} speed=$speed")
+                else Log.d("WorldControls", "Motion=$motion players=${playback.size}")
                 currentMotion = motion
             }
-            val rate = if (moving && motion != "Jump") {
-                val cadence = if (motion == "Swim") .55f else speed / 1.15f
-                cadence.coerceIn(.45f, 2f)
+            val striding = motion == "Walk" || motion == "Run"
+            val rate = if (striding || motion == "Swim") {
+                val cadence = when {
+                    figure.alwaysSwimming -> (.52f + .35f * speed).coerceAtMost(1.15f)
+                    motion == "Swim" -> .55f
+                    landGait === strawberlinaGait -> strawberryGroundRate(groundMotionSpeed,motion)
+                    landGait === tungGait && motion == "Run" -> (groundMotionSpeed / tungGait.runPace).coerceAtMost(1.25f)
+                    landGait == null -> speed / 1.15f
+                    motion == "Walk" -> speed / landGait.walkPace
+                    else -> speed / landGait.runPace
+                }
+                cadence.coerceIn(if (landGait === cappuccinaGait || landGait === strawberlinaGait) .12f else .45f, 2f)
             } else 1f
-            if (moving && motion != "Jump") playback.forEach { it.setSpeed(rate) }
-            if (playback.isNotEmpty()) wearables?.pose(motion, motionChanged, frameSeconds, rate)
+            if (striding || motion == "Swim") playback.forEach { it.setSpeed(rate) }
+            if (WorldVerification.active && landGait === strawberlinaGait && motionChanged)
+                Log.i("WorldControls","Strawberlina clip=$motion players=${playback.size} rate=$rate speed=$speed")
+            if (playback.isNotEmpty() && !figure.alwaysSwimming) wearables?.pose(motion, motionChanged, frameSeconds, rate)
             val origin = terrain.origin
-            if (moving || swimming || wasAirborne || lift > 0f || abs(support - footY) > .001f) {
-                // Stay on top of a rising bank. Smoothing is only needed on descent.
-                footY = maxOf(support, footY + (support - footY) * (dt * 14f).coerceAtMost(1f))
-                val bob = immersion * sin(swimTime * 3.4f) * .015f
-                actor.place(origin.x + walker.x * WORLD_SCALE, origin.y + footY * WORLD_SCALE + lift + bob,
+            val valleyGait = figure.id == "niu-lai"
+            if (moving || swimming || wasAirborne || lift > 0f || previousFootY != footY || (valleyGait && motionChanged)) {
+                // In rig units, the lowest hoof in Niu Lai's Walk idle frame is
+                // .021 below the bind floor. In Run it varies from .05 to .065.
+                val soleLift = if (valleyGait && !swimming && lift == 0f)
+                    (if (moving) .06f else .021f) * ACTOR_HEIGHT / figure.actorRigHeight else 0f
+                actor.place(origin.x + walker.x * WORLD_SCALE, origin.y + footY * WORLD_SCALE + lift + bob + soleLift,
                     origin.z + walker.z * WORLD_SCALE, ACTOR_HEIGHT / figure.actorRigHeight, yaw = facing,
-                    pitch = if (moving) immersion * 11f else 0f, roll = immersion * sin(swimTime * 2.4f) * 3f)
+                    pitch = if (figure.alwaysSwimming) sin(swimTime * 1.8f) * 1.2f else if (moving) swimPose * 11f else 0f,
+                    roll = if (figure.alwaysSwimming) sin(swimTime * 2.4f) * 1.8f else swimPose * sin(swimTime * 2.4f) * 3f)
 
             }
         }
     } finally {
         input.actorMoving.value = false
-        boundary.close()
+        boundary?.close()
         provider.removeControllerActionListener(input)
         provider.stop()
         input.clear()
-        for (clip in playback) clip.close()
+        for (clip in playback) { clip.stop(); clip.close() }
     }
 }

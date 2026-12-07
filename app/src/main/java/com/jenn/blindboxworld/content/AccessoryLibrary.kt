@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
@@ -39,11 +38,6 @@ internal const val LIBRARY_WIDTH_DP = 772
 internal const val LIBRARY_WIDTH_METERS = 1.12f
 internal const val LIBRARY_DISTANCE = 1.28f
 private const val PAGE_SIZE = 6
-private val ink = Color(0xFF422D30)
-private val cardCream = Color(0xFFFFF4DC)
-private val softCream = Color(0xFFFFE7CE)
-private val pistachio = Color(0xFFD9EB97)
-private val moss = Color(0xFF495E34)
 
 @Composable
 internal fun AccessoryLibrary(
@@ -63,7 +57,7 @@ internal fun AccessoryLibrary(
 
     Row(
         Modifier.size(LIBRARY_WIDTH_DP.dp, 472.dp).clip(panelShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF624441), Color(0xFF34272B))))
+            .background(collectionPanel)
             .padding(20.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
@@ -71,11 +65,11 @@ internal fun AccessoryLibrary(
         Column(Modifier.width(380.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Accessory library", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = cardCream)
+                Text("Accessory library", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("${unlocked.size} / ${items.size}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = pistachio, modifier = Modifier.semantics { stateDescription = "${unlocked.size} accessories unlocked" })
+                    color = Color.White, modifier = Modifier.semantics { stateDescription = "${unlocked.size} accessories unlocked" })
             }
-            Text("Discover new pieces in regular gumballs.", fontSize = 16.sp, color = softCream)
+            Text("Discover new pieces in regular gumballs.", fontSize = 16.sp, color = Color.White)
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (row in visible.chunked(3)) {
@@ -90,7 +84,7 @@ internal fun AccessoryLibrary(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 LibraryButton("Previous", enabled = page > 0) { page-- }
-                Text("${page + 1} of $pages", fontSize = 15.sp, color = softCream)
+                Text("${page + 1} of $pages", fontSize = 17.sp, color = Color.White)
                 LibraryButton("Next", enabled = page + 1 < pages) { page++ }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -103,24 +97,24 @@ internal fun AccessoryLibrary(
 
 @Composable
 private fun FigureBackdrop(id: String, modifier: Modifier) {
-    val blush = Color(0xFFF2C6AE)
     Box(modifier.clip(RoundedCornerShape(22.dp))
-        .background(Brush.verticalGradient(listOf(blush, Color(0xFFEED9C0), Color(0xFFCA999A))))) {
+        .background(collectionTile)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             // Soft studio arch and the two edges of a ceramic turntable behind the spatial figure.
-            drawRoundRect(Color.White.copy(alpha = .24f), Offset(.11f*w,.06f*h),
+            drawRoundRect(Cream.copy(alpha = .08f), Offset(.11f*w,.06f*h),
                 Size(.78f*w,.66f*h), CornerRadius(.39f*w))
-            drawOval(Color(0xFFA77877).copy(alpha = .45f), Offset(.16f*w,.665f*h), Size(.68f*w,.088f*h))
-            drawOval(Color(0xFFB85F68), Offset(.12f*w,.637f*h), Size(.76f*w,.096f*h))
-            drawOval(Color(0xFFFFECDD), Offset(.12f*w,.624f*h), Size(.76f*w,.090f*h))
+            drawOval(collectionPanel.copy(alpha = .45f), Offset(.16f*w,.665f*h), Size(.68f*w,.088f*h))
+            drawOval(collectionCaption, Offset(.12f*w,.637f*h), Size(.76f*w,.096f*h))
+            drawOval(Cream.copy(alpha = .35f), Offset(.12f*w,.624f*h), Size(.76f*w,.090f*h))
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 16.dp, bottom = 16.dp)) {
-            Text(infoOf(id).rarity.label.uppercase(), fontSize = 13.sp, letterSpacing = 1.7.sp,
-                fontWeight = FontWeight.Bold, color = Color(0xFF69474D))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(collectionCaption)
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(infoOf(id).rarity.label.uppercase(), fontSize = 16.sp, letterSpacing = 1.sp,
+                fontWeight = FontWeight.Bold, color = Color.White)
             Text(nameOf(id), fontSize = 23.sp, lineHeight = 24.sp, maxLines = 2,
-                fontWeight = FontWeight.Bold, color = ink)
+                fontWeight = FontWeight.Bold, color = Color.White)
         }
     }
 }
@@ -128,34 +122,34 @@ private fun FigureBackdrop(id: String, modifier: Modifier) {
 @Composable
 private fun AccessoryTile(item: Accessory, unlocked: Boolean, wearing: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(17.dp)
-    val surface = if (unlocked) cardCream else Color(0xFFE2D2C4)
+    val surface = if (unlocked) collectionTile else collectionCaption
     val state = when {
         !unlocked -> "Locked"
         wearing -> "Equipped"
         else -> "Available"
     }
     Box(Modifier.size(120.dp).clip(shape).background(surface)
-        .then(if (wearing) Modifier.border(3.dp, pistachio, shape) else Modifier)
+        .then(if (wearing) Modifier.border(3.dp, Cream, shape) else Modifier)
         .then(if (unlocked) Modifier.spatialHoverEffect() else Modifier)
         .toggleable(value = wearing, enabled = unlocked, role = Role.Checkbox, onValueChange = { onClick() })
         .semantics(mergeDescendants = true) { stateDescription = state }) {
-        Column(Modifier.fillMaxSize().padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(painterResource(item.thumbnail), contentDescription = null,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                colorFilter = if (unlocked) null else ColorFilter.tint(Color(0xFF978680)))
-            Box(Modifier.fillMaxWidth().height(39.dp), contentAlignment = Alignment.Center) {
-                Text(item.name, color = ink, fontSize = 13.sp, lineHeight = 15.sp,
-                    textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, maxLines = 2, softWrap = true,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(5.dp),
+                colorFilter = if (unlocked) null else ColorFilter.tint(Cream.copy(alpha = .65f)))
+            Box(Modifier.fillMaxWidth().height(56.dp).background(collectionCaption).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                Text(item.name, color = Color.White, fontSize = 16.sp, lineHeight = 18.sp,
+                    textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, maxLines = 3, softWrap = true,
                     overflow = TextOverflow.Ellipsis)
             }
         }
         if (wearing || !unlocked) {
             Canvas(Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp)
-                .background(if (wearing) moss else Color(0xFF74615E), CircleShape)) {
+                .background(if (wearing) Cream else collectionPanel, CircleShape)) {
                 val u = size.minDimension
                 if (wearing) {
-                    drawLine(Color.White, Offset(.23f*u,.50f*u), Offset(.43f*u,.68f*u), .095f*u, StrokeCap.Round)
-                    drawLine(Color.White, Offset(.43f*u,.68f*u), Offset(.77f*u,.32f*u), .095f*u, StrokeCap.Round)
+                    drawLine(collectionCaption, Offset(.23f*u,.50f*u), Offset(.43f*u,.68f*u), .095f*u, StrokeCap.Round)
+                    drawLine(collectionCaption, Offset(.43f*u,.68f*u), Offset(.77f*u,.32f*u), .095f*u, StrokeCap.Round)
                 } else {
                     drawArc(Color.White, 180f, 180f, false, Offset(.34f*u,.23f*u), Size(.32f*u,.45f*u),
                         style = Stroke(.085f*u))
@@ -172,8 +166,8 @@ private fun LibraryButton(label: String, modifier: Modifier = Modifier, enabled:
     Button(onClick = onClick, enabled = enabled, modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) pistachio else Color(0xFF705652),
-            contentColor = if (primary) ink else cardCream,
+            containerColor = if (primary) Cream else collectionTile,
+            contentColor = if (primary) collectionCaption else Color.White,
         )) {
         Text(label, fontSize = 16.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
     }

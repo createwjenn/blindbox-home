@@ -4,7 +4,7 @@
   "Burgundy tapered mushroom desk lamp",
   "lamp",
   "681D2A",
-  15,
+  30,
   0.47,
   0.505,
   0.46
@@ -14,7 +14,7 @@
   "Red laminated serpentine side table",
   "table",
   "B52216",
-  20,
+  40,
   0.525,
   0.514,
   0.409
@@ -24,7 +24,7 @@
   "Multicolor contour wool rug",
   "rug",
   "C5AB87",
-  25,
+  50,
   1.597,
   0.036,
   2.126
@@ -34,7 +34,7 @@
   "Walnut panel black leather armchair",
   "chair",
   "262222",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -44,7 +44,7 @@
   "Burgundy velvet chrome sled armchair",
   "chair",
   "681D2A",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -54,7 +54,7 @@
   "Chrome stacked spindle floor lamp",
   "lamp",
   "C5AB87",
-  20,
+  40,
   0.38,
   1.4,
   0.342
@@ -64,7 +64,7 @@
   "Cognac leather cantilever chair",
   "chair",
   "975124",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -74,7 +74,7 @@
   "Burgundy cream checkerboard side table",
   "table",
   "681D2A",
-  20,
+  40,
   0.461,
   0.469,
   0.461
@@ -84,7 +84,7 @@
   "Burgundy ribbon wall shelf",
   "shelf",
   "681D2A",
-  30,
+  60,
   0.503,
   1.633,
   0.25
@@ -94,7 +94,7 @@
   "Gray curved-stem globe lamp",
   "lamp",
   "C5AB87",
-  15,
+  30,
   0.44,
   0.53,
   0.402
@@ -104,7 +104,7 @@
   "Rust boucle ball cushion",
   "table",
   "A85D32",
-  20,
+  40,
   0.44,
   0.44,
   0.44
@@ -114,7 +114,7 @@
   "Sage rippled frame mirror",
   "frame",
   "9FAF82",
-  10,
+  20,
   0.698,
   1.078,
   0.03
@@ -124,7 +124,7 @@
   "Burgundy stacked sphere pedestal table",
   "table",
   "681D2A",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -134,7 +134,7 @@
   "Burgundy dome ivory orb lamp",
   "lamp",
   "681D2A",
-  15,
+  30,
   0.44,
   0.53,
   0.402
@@ -144,7 +144,7 @@
   "Teal cylindrical bolster armchair",
   "chair",
   "246369",
-  30,
+  60,
   0.921,
   0.778,
   0.82
@@ -154,7 +154,7 @@
   "Ivory arch vase tall",
   "vase",
   "E9E2CF",
-  15,
+  30,
   0.436,
   0.461,
   0.117
@@ -164,7 +164,7 @@
   "Ivory arch vase medium",
   "vase",
   "E9E2CF",
-  15,
+  30,
   0.335,
   0.348,
   0.09
@@ -174,7 +174,7 @@
   "Ivory arch vase small",
   "vase",
   "E9E2CF",
-  15,
+  30,
   0.233,
   0.235,
   0.063
@@ -184,7 +184,7 @@
   "Navy multiloop lounge chair",
   "chair",
   "132541",
-  30,
+  60,
   0.74,
   1.083,
   0.898
@@ -194,7 +194,7 @@
   "Ivory spiral vase",
   "vase",
   "E9E2CF",
-  15,
+  30,
   0.28,
   0.37,
   0.28
@@ -204,7 +204,7 @@
   "Brown cowhide butterfly chair",
   "chair",
   "70513C",
-  30,
+  60,
   0.956,
   1.014,
   0.665
@@ -214,7 +214,7 @@
   "Black cowhide butterfly chair",
   "chair",
   "262222",
-  30,
+  60,
   0.956,
   1.014,
   0.665
@@ -224,7 +224,7 @@
   "Orange double-ring chrome lamp",
   "lamp",
   "DA601F",
-  15,
+  30,
   0.42,
   0.505,
   0.382
@@ -234,7 +234,7 @@
   "Triple-lobe rice paper lamp",
   "lamp",
   "C5AB87",
-  20,
+  40,
   0.462,
   0.722,
   0.443
@@ -244,7 +244,7 @@
   "Clear acrylic waterfall coffee table",
   "table",
   "C5AB87",
-  25,
+  50,
   1.018,
   0.409,
   0.55
@@ -254,7 +254,7 @@
   "Clear acrylic two-tier side table",
   "table",
   "C5AB87",
-  20,
+  40,
   0.448,
   0.489,
   0.4
@@ -264,7 +264,7 @@
   "Clear acrylic waterfall stool",
   "table",
   "C5AB87",
-  20,
+  40,
   0.448,
   0.489,
   0.4
@@ -274,7 +274,7 @@
   "Ivory stacked pebble vase",
   "vase",
   "E9E2CF",
-  15,
+  30,
   0.28,
   0.37,
   0.28
@@ -284,7 +284,7 @@
   "Cobalt loop-back pillar chair",
   "chair",
   "103BA5",
-  30,
+  60,
   0.984,
   1.025,
   0.773
@@ -294,7 +294,7 @@
   "Royal blue globe-seat chrome chair",
   "chair",
   "184D99",
-  30,
+  60,
   0.921,
   0.856,
   0.735
@@ -304,7 +304,7 @@
   "Sky blue tufted swivel chair",
   "chair",
   "5297B5",
-  30,
+  60,
   0.837,
   0.902,
   0.785
@@ -314,7 +314,7 @@
   "Petrol blue stacked-disc lounge",
   "chair",
   "345B69",
-  30,
+  60,
   0.921,
   0.778,
   0.82
@@ -324,7 +324,7 @@
   "Cobalt tubular dining chair",
   "chair",
   "103BA5",
-  25,
+  50,
   0.74,
   0.944,
   0.76
@@ -334,7 +334,7 @@
   "Navy twin-pillar chair",
   "chair",
   "132541",
-  30,
+  60,
   0.74,
   1.1,
   0.701
@@ -344,7 +344,7 @@
   "Pale blue sculpted barrel chair",
   "chair",
   "98BBCB",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -354,7 +354,7 @@
   "Cobalt knitted armchair",
   "chair",
   "103BA5",
-  30,
+  60,
   0.946,
   0.934,
   0.812
@@ -364,7 +364,7 @@
   "Blue lacquer S chair",
   "chair",
   "176795",
-  25,
+  50,
   0.5,
   0.981,
   0.706
@@ -374,7 +374,7 @@
   "Blue cone swivel chair",
   "chair",
   "176795",
-  30,
+  60,
   0.86,
   1.115,
   0.969
@@ -384,7 +384,7 @@
   "Blue white ball chair",
   "chair",
   "F0EFE8",
-  30,
+  60,
   0.92,
   1.192,
   0.815
@@ -394,7 +394,7 @@
   "Cobalt hand chair",
   "chair",
   "103BA5",
-  30,
+  60,
   0.92,
   0.845,
   0.783
@@ -404,7 +404,7 @@
   "Navy velvet chrome sled armchair",
   "chair",
   "132541",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -414,7 +414,7 @@
   "Blue translucent roller lounge",
   "chair",
   "176795",
-  30,
+  60,
   0.77,
   0.845,
   0.8
@@ -424,7 +424,7 @@
   "Olive chunky pillar chair",
   "chair",
   "6E742E",
-  25,
+  50,
   0.74,
   0.98,
   0.701
@@ -434,7 +434,7 @@
   "Brown leather chrome cube armchair",
   "chair",
   "70513C",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -444,7 +444,7 @@
   "Orange high-back swivel chair",
   "chair",
   "DA601F",
-  30,
+  60,
   0.92,
   1.332,
   0.815
@@ -454,7 +454,7 @@
   "Cognac ribbed low lounge",
   "chair",
   "975124",
-  30,
+  60,
   0.795,
   0.876,
   0.879
@@ -464,7 +464,7 @@
   "Cognac leather tubular sling lounge",
   "chair",
   "975124",
-  30,
+  60,
   0.837,
   0.902,
   0.785
@@ -474,7 +474,7 @@
   "Taupe velvet tubular lounge",
   "chair",
   "887769",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -484,7 +484,7 @@
   "Orange white ball chair",
   "chair",
   "DA601F",
-  30,
+  60,
   0.92,
   1.192,
   0.815
@@ -494,7 +494,7 @@
   "Orange folded-shell chair",
   "chair",
   "DA601F",
-  30,
+  60,
   0.768,
   0.95,
   0.725
@@ -504,7 +504,7 @@
   "Cognac wingback egg chair",
   "chair",
   "975124",
-  30,
+  60,
   0.92,
   1.332,
   0.815
@@ -514,7 +514,7 @@
   "Orange wire sling chair",
   "chair",
   "DA601F",
-  25,
+  50,
   0.646,
   0.923,
   0.759
@@ -524,7 +524,7 @@
   "Orange pleated floor lounge",
   "chair",
   "DA601F",
-  30,
+  60,
   0.795,
   0.776,
   0.86
@@ -534,7 +534,7 @@
   "Distressed brown club chair",
   "chair",
   "70513C",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -544,7 +544,7 @@
   "Ivory segmented pumpkin lounge",
   "chair",
   "E9E2CF",
-  30,
+  60,
   0.92,
   0.775,
   0.783
@@ -554,7 +554,7 @@
   "Black leather disc pedestal lounge",
   "chair",
   "262222",
-  30,
+  60,
   0.921,
   0.778,
   0.82
@@ -564,7 +564,7 @@
   "Burgundy lacquer tub chair",
   "chair",
   "681D2A",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -574,7 +574,7 @@
   "Burgundy leather cantilever lounge",
   "chair",
   "681D2A",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -584,7 +584,7 @@
   "Olive flower cantilever chair",
   "chair",
   "6E742E",
-  30,
+  60,
   0.92,
   0.775,
   0.783
@@ -594,7 +594,7 @@
   "Amber transparent butterfly chair",
   "chair",
   "C48229",
-  30,
+  60,
   0.956,
   1.014,
   0.665
@@ -604,7 +604,7 @@
   "Chartreuse velvet chrome sled armchair",
   "chair",
   "A2AD4C",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -614,7 +614,7 @@
   "Caramel leather padded floor lounge",
   "chair",
   "A56025",
-  30,
+  60,
   0.795,
   0.776,
   0.86
@@ -624,7 +624,7 @@
   "Petrol velvet chrome sled armchair",
   "chair",
   "345B69",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -634,7 +634,7 @@
   "Walnut sculptural leather lounge",
   "chair",
   "68452C",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -644,7 +644,7 @@
   "Red translucent block armchair",
   "chair",
   "B52216",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -654,7 +654,7 @@
   "Ivory sculpted swivel shell chair",
   "chair",
   "E9E2CF",
-  30,
+  60,
   0.92,
   1.192,
   0.815
@@ -664,7 +664,7 @@
   "Red lacquer S chair",
   "chair",
   "B52216",
-  25,
+  50,
   0.5,
   0.981,
   0.706
@@ -674,7 +674,7 @@
   "Amber acrylic cross-base side table",
   "table",
   "C48229",
-  20,
+  40,
   0.448,
   0.489,
   0.4
@@ -684,7 +684,7 @@
   "Terracotta fluted pedestal table",
   "table",
   "A95A37",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -694,7 +694,7 @@
   "Walnut four-slab side table",
   "table",
   "68452C",
-  20,
+  40,
   0.48,
   0.49,
   0.44
@@ -704,7 +704,7 @@
   "Walnut two-tier corner table",
   "table",
   "68452C",
-  20,
+  40,
   0.48,
   0.49,
   0.44
@@ -714,7 +714,7 @@
   "Orange cylindrical rolling cabinet",
   "table",
   "DA601F",
-  20,
+  40,
   0.448,
   0.555,
   0.448
@@ -724,7 +724,7 @@
   "Red mushroom coffee table",
   "table",
   "B52216",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -734,7 +734,7 @@
   "Burnt orange open-cylinder side table",
   "table",
   "DA601F",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -744,7 +744,7 @@
   "Navy ceramic pedestal table",
   "table",
   "132541",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -754,7 +754,7 @@
   "Rose glass three-drawer side table",
   "table",
   "C98F8B",
-  20,
+  40,
   0.448,
   0.489,
   0.4
@@ -764,7 +764,7 @@
   "Cobalt twisted glass stool",
   "table",
   "103BA5",
-  20,
+  40,
   0.31,
   0.472,
   0.31
@@ -774,7 +774,7 @@
   "Walnut curved pedestal table",
   "table",
   "68452C",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -784,7 +784,7 @@
   "Natural oak pedestal table tall",
   "table",
   "B29169",
-  25,
+  50,
   0.5,
   0.52,
   0.5
@@ -794,7 +794,7 @@
   "Natural oak pedestal table short",
   "table",
   "B29169",
-  25,
+  50,
   0.5,
   0.4,
   0.5
@@ -804,7 +804,7 @@
   "Brown patterned wood sling lounge",
   "chair",
   "70513C",
-  30,
+  60,
   0.837,
   0.902,
   0.785
@@ -814,7 +814,7 @@
   "Zebra upholstered armchair",
   "chair",
   "EEE6D3",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -824,7 +824,7 @@
   "Dark brown pleated floor lounge",
   "chair",
   "3F302B",
-  30,
+  60,
   0.795,
   0.776,
   0.86
@@ -834,7 +834,7 @@
   "Ivory slipcovered armchair",
   "chair",
   "E9E2CF",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -844,7 +844,7 @@
   "Ochre striped tub chair",
   "chair",
   "C5AB87",
-  30,
+  60,
   0.945,
   0.934,
   0.813
@@ -854,7 +854,7 @@
   "Olive chrome cantilever lounge",
   "chair",
   "6E742E",
-  30,
+  60,
   0.782,
   0.902,
   0.785
@@ -864,7 +864,7 @@
   "Burgundy leather oak-legged lounge",
   "chair",
   "681D2A",
-  30,
+  60,
   0.92,
   0.775,
   0.783
@@ -874,7 +874,7 @@
   "Brown velvet zigzag-frame lounge",
   "chair",
   "70513C",
-  30,
+  60,
   0.782,
   0.942,
   0.72
@@ -884,7 +884,7 @@
   "Brown corduroy sling chair with pocket",
   "chair",
   "70513C",
-  30,
+  60,
   0.837,
   0.902,
   0.785
@@ -894,7 +894,7 @@
   "Dark charcoal channel floor lounge",
   "chair",
   "3F302B",
-  30,
+  60,
   0.795,
   0.776,
   0.86
@@ -904,7 +904,7 @@
   "Dusty rose bolster armchair",
   "chair",
   "AC7273",
-  30,
+  60,
   0.921,
   0.778,
   0.82
@@ -914,127 +914,127 @@
   "Taupe tufted chrome sling lounge",
   "chair",
   "887769",
-  30,
+  60,
   0.837,
   0.902,
   0.785
  ],
  [
   "ref08_01",
-  "Amber glass black-stem lamp \u2014 Sanae",
+  "Amber glass black-stem lamp — Sanae",
   "lamp",
   "C48229",
-  15,
+  30,
   0.44,
   0.53,
   0.402
  ],
  [
   "ref08_02",
-  "Red scalloped shade lamp \u2014 Renja",
+  "Red scalloped shade lamp — Renja",
   "lamp",
   "B52216",
-  15,
+  30,
   0.464,
   0.53,
   0.447
  ],
  [
   "ref08_03",
-  "Mustard dome lamp \u2014 Soteria",
+  "Mustard dome lamp — Soteria",
   "lamp",
   "A8862A",
-  15,
+  30,
   0.44,
   0.53,
   0.402
  ],
  [
   "ref08_04",
-  "White dome stone-base lamp \u2014 Marcel",
+  "White dome stone-base lamp — Marcel",
   "lamp",
   "F0EFE8",
-  15,
+  30,
   0.44,
   0.42,
   0.402
  ],
  [
   "ref08_05",
-  "Travertine mushroom lamp \u2014 Glynnis",
+  "Travertine mushroom lamp — Glynnis",
   "lamp",
   "C5AB87",
-  15,
+  30,
   0.47,
   0.505,
   0.46
  ],
  [
   "ref08_06",
-  "Pink double-ring chrome lamp \u2014 Marta",
+  "Pink double-ring chrome lamp — Marta",
   "lamp",
   "DC91A8",
-  15,
+  30,
   0.42,
   0.505,
   0.382
  ],
  [
   "ref08_07",
-  "Amber bowl travertine lamp \u2014 Caelan",
+  "Amber bowl travertine lamp — Caelan",
   "lamp",
   "C48229",
-  15,
+  30,
   0.44,
   0.46,
   0.402
  ],
  [
   "ref08_08",
-  "Lavender stained-glass moon lamp \u2014 Fiorella",
+  "Lavender stained-glass moon lamp — Fiorella",
   "lamp",
   "A397C0",
-  15,
+  30,
   0.443,
   0.53,
   0.405
  ],
  [
   "ref08_09",
-  "Orange tiered chrome lamp \u2014 Koros",
+  "Orange tiered chrome lamp — Koros",
   "lamp",
   "DA601F",
-  15,
+  30,
   0.48,
   0.555,
   0.48
  ],
  [
   "ref08_10",
-  "Clear dome travertine lamp \u2014 Ryn",
+  "Clear dome travertine lamp — Ryn",
   "lamp",
   "C5AB87",
-  15,
+  30,
   0.44,
   0.53,
   0.402
  ],
  [
   "ref08_11",
-  "Woven rattan mushroom lamp \u2014 Alora",
+  "Woven rattan mushroom lamp — Alora",
   "lamp",
   "C5AB87",
-  15,
+  30,
   0.474,
   0.505,
   0.467
  ],
  [
   "ref08_12",
-  "Pink double-ring ceramic lamp \u2014 Rynvel",
+  "Pink double-ring ceramic lamp — Rynvel",
   "lamp",
   "DC91A8",
-  15,
+  30,
   0.42,
   0.505,
   0.382
@@ -1044,7 +1044,7 @@
   "Lotus lounge",
   "chair",
   "D98796",
-  30,
+  60,
   0.77,
   0.824,
   0.664
@@ -1054,7 +1054,7 @@
   "Sage reading chair",
   "chair",
   "98B79F",
-  25,
+  50,
   0.725,
   0.824,
   0.664
@@ -1064,7 +1064,7 @@
   "Tangerine club chair",
   "chair",
   "D8915E",
-  30,
+  60,
   0.77,
   0.824,
   0.664
@@ -1074,7 +1074,7 @@
   "Matcha pedestal",
   "table",
   "98AD8C",
-  25,
+  50,
   0.642,
   0.472,
   0.642
@@ -1084,7 +1084,7 @@
   "Onyx nightstand",
   "table",
   "62626A",
-  25,
+  50,
   0.56,
   0.475,
   0.48
@@ -1094,7 +1094,7 @@
   "Coral side table",
   "table",
   "CD8A81",
-  25,
+  50,
   0.642,
   0.472,
   0.642
@@ -1104,7 +1104,7 @@
   "Opal saucer lamp",
   "lamp",
   "E8B56C",
-  15,
+  30,
   0.44,
   0.497,
   0.44
@@ -1114,7 +1114,7 @@
   "Mint beacon lamp",
   "lamp",
   "8DAFA2",
-  15,
+  30,
   0.36,
   0.588,
   0.36
@@ -1124,7 +1124,7 @@
   "Blush lantern",
   "lamp",
   "C88991",
-  15,
+  30,
   0.298,
   0.62,
   0.298
@@ -1134,7 +1134,7 @@
   "Marigold pouf",
   "pouf",
   "D7AB65",
-  15,
+  30,
   0.68,
   0.375,
   0.66
@@ -1144,7 +1144,7 @@
   "Plum button stool",
   "pouf",
   "927891",
-  15,
+  30,
   0.56,
   0.347,
   0.56
@@ -1154,7 +1154,7 @@
   "Cloud ottoman",
   "pouf",
   "DFD7BD",
-  15,
+  30,
   0.77,
   0.35,
   0.48
@@ -1164,7 +1164,7 @@
   "Fern bowl",
   "plant",
   "76947D",
-  15,
+  30,
   0.328,
   0.619,
   0.326
@@ -1174,7 +1174,7 @@
   "Dwarf olive",
   "plant",
   "84905E",
-  15,
+  30,
   0.328,
   0.839,
   0.326
@@ -1184,7 +1184,7 @@
   "Rose agave",
   "plant",
   "AD8088",
-  15,
+  30,
   0.517,
   0.621,
   0.49
@@ -1194,7 +1194,7 @@
   "Kiln vase",
   "vase",
   "BD8168",
-  15,
+  30,
   0.22,
   0.3,
   0.22
@@ -1204,7 +1204,7 @@
   "Celadon amphora",
   "vase",
   "8BB8AA",
-  15,
+  30,
   0.332,
   0.39,
   0.28
@@ -1214,7 +1214,7 @@
   "Cobalt pitcher",
   "vase",
   "657D9F",
-  15,
+  30,
   0.264,
   0.32,
   0.22
@@ -1224,7 +1224,7 @@
   "Linen bookcase",
   "shelf",
   "DCC9AB",
-  25,
+  50,
   0.7,
   0.981,
   0.38
@@ -1234,7 +1234,7 @@
   "Moss cabinet",
   "shelf",
   "829379",
-  25,
+  50,
   0.681,
   0.801,
   0.418
@@ -1244,7 +1244,7 @@
   "Berry credenza",
   "shelf",
   "A37480",
-  25,
+  50,
   0.94,
   0.661,
   0.418
@@ -1254,7 +1254,7 @@
   "Brass oculus",
   "sculpt",
   "DCBC71",
-  20,
+  40,
   0.33,
   0.375,
   0.16
@@ -1264,7 +1264,7 @@
   "River stones",
   "sculpt",
   "97A9A6",
-  20,
+  40,
   0.274,
   0.293,
   0.16
@@ -1274,37 +1274,37 @@
   "Twin terracotta arches",
   "sculpt",
   "C18769",
-  20,
+  40,
   0.273,
   0.273,
   0.16
  ],
  [
   "petite_maple_frame",
-  "Small blank canvas \u00b7 Maple frame",
+  "Small blank canvas · Maple frame",
   "frame",
   "D3AB82",
-  10,
+  20,
   0.32,
   0.41,
   0.061
  ],
  [
   "gallery_oak_frame",
-  "Medium blank canvas \u00b7 Oak frame",
+  "Medium blank canvas · Oak frame",
   "frame",
   "97704D",
-  10,
+  20,
   0.61,
   0.77,
   0.061
  ],
  [
   "salon_gilt_frame",
-  "Large blank canvas \u00b7 Gilt frame",
+  "Large blank canvas · Gilt frame",
   "frame",
   "D7B16C",
-  10,
+  20,
   1.05,
   0.84,
   0.061

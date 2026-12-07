@@ -31,31 +31,47 @@ import java.util.Locale
 
 internal enum class RoundPhase { INTRO, PLAYING, PAUSED, FINISHED }
 
-internal class WorldRound {
+internal class WorldRound(private val now: () -> Long = SystemClock::elapsedRealtime) {
     var phase by mutableStateOf(RoundPhase.INTRO)
         private set
     private var banked = 0L
     private var started = 0L
-    val elapsed get() = banked + if (phase == RoundPhase.PLAYING) SystemClock.elapsedRealtime() - started else 0L
+    private var lastDestinationTime = 0L
+    var actionsVisible by mutableStateOf(false)
+        private set
+
+    fun destinationSelected() {
+        if (phase == RoundPhase.PLAYING) {
+            lastDestinationTime = now()
+            actionsVisible = false
+        }
+    }
+
+    fun updateIdleActions() {
+        actionsVisible = phase == RoundPhase.PLAYING && now() - lastDestinationTime >= 10_000L
+    }
+
+    val elapsed get() = banked + if (phase == RoundPhase.PLAYING) now() - started else 0L
     fun reward() = worldRewardCoins(elapsed)
 
     var preview by mutableStateOf(false)
-    fun reset() { preview = false; banked = 0L; phase = RoundPhase.INTRO }
+    fun reset() { preview = false; banked = 0L; actionsVisible = false; phase = RoundPhase.INTRO }
     fun play() {
         if (phase != RoundPhase.INTRO && phase != RoundPhase.PAUSED) return
-        started = SystemClock.elapsedRealtime()
+        started = now()
+        lastDestinationTime = started
+        actionsVisible = false
         phase = RoundPhase.PLAYING
     }
     fun stop(next: RoundPhase) {
         if (phase != RoundPhase.PLAYING) return
         banked = elapsed
+        actionsVisible = false
         phase = next
     }
 }
 
 internal fun clockText(ms: Long) = String.format(Locale.ROOT, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
-
-private val chalk = Color(0xFFF8FAFA)
 
 @Composable
 internal fun ActionCard(width: Int = 320, content: @Composable ColumnScope.() -> Unit) {
@@ -104,12 +120,16 @@ internal fun ZoomActions() {
 }
 
 @Composable
-internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int, moving: Boolean,
+internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int,
                                  onReturn: () -> Unit, onRestart: () -> Unit) {
     var time by remember { mutableStateOf(round.elapsed) }
     LaunchedEffect(round.phase) {
         time = round.elapsed
-        while (round.phase == RoundPhase.PLAYING) { time = round.elapsed; delay(80) }
+        while (round.phase == RoundPhase.PLAYING) {
+            round.updateIdleActions()
+            time = round.elapsed
+            delay(80)
+        }
     }
     val ink = Color(0xFF1D292B)
     val shape = RoundedCornerShape(24.dp)
@@ -125,13 +145,9 @@ internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int, 
             }
         }
         if (total-collected in 1..5) Text("Look for the gold markers",color=ink,fontSize=16.sp)
-        if (!moving) {
-            for ((label,action) in listOf("Return to room" to onReturn,"Restart" to onRestart)) {
-                Button(onClick=action, modifier=Modifier.fillMaxWidth(), shape=RoundedCornerShape(50),
-                    colors=ButtonDefaults.buttonColors(containerColor=Color.White.copy(alpha=.94f),contentColor=ink)) {
-                    Text(label,color=ink,fontSize=19.sp,fontWeight=FontWeight.Bold)
-                }
-            }
+        if (round.actionsVisible) {
+            WorldAction("Restart") { if (round.actionsVisible) onRestart() }
+            WorldAction("Return to home") { if (round.actionsVisible) onReturn() }
         }
     }
 }
@@ -141,19 +157,14 @@ private val resultGreen = Color(0xFFD9EB97)
 internal const val WORLD_PANEL_DP = 800
 
 @Composable
-internal fun WorldWelcome(figure: String, start: () -> Unit, back: () -> Unit) {
-    ActionCard(520) {
-        Text("Welcome to ${nameOf(figure)}’s world", color = chalk, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Image(painterResource(worldPickupArt(figure)), infoOf(figure).collectible, Modifier.size(88.dp))
-            Text("Collect all $WORLD_PICKUPS ${infoOf(figure).collectible} as fast as you can. Look at an item and pinch to go there.",
-                color = chalk, fontSize = 21.sp, modifier = Modifier.weight(1f))
-        }
-        Text("Finish in under 90 seconds to unlock the painting.", color = resultGreen, fontSize = 20.sp)
-        Text("Within 1 min · 30 coins\nUnder 2 min · 20 coins\nWithin 3 min · 15 coins\nWithin 5 min · 10 coins\nAny later finish · 6 coins",
-            color = chalk, fontSize = 18.sp)
-        CardAction("Start", primary = true, action = start)
-        CardAction("Return to room", action = back)
+internal fun PaintingLock(color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val u = size.minDimension
+        drawArc(color, 180f, 180f, false, Offset(.28f*u,.12f*u),
+            androidx.compose.ui.geometry.Size(.44f*u,.59f*u),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(.085f*u))
+        drawRoundRect(color, Offset(.14f*u,.41f*u), androidx.compose.ui.geometry.Size(.72f*u,.50f*u),
+            androidx.compose.ui.geometry.CornerRadius(.08f*u))
     }
 }
 
@@ -189,15 +200,7 @@ internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, c
                             Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            androidx.compose.foundation.Canvas(Modifier.size(43.dp)) {
-                                val u = size.minDimension
-                                drawArc(resultCream, 180f, 180f, false, Offset(.28f*u,.12f*u),
-                                    androidx.compose.ui.geometry.Size(.44f*u,.59f*u),
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(.085f*u))
-                                drawRoundRect(resultCream, Offset(.14f*u,.41f*u),
-                                    androidx.compose.ui.geometry.Size(.72f*u,.50f*u),
-                                    androidx.compose.ui.geometry.CornerRadius(.08f*u))
-                            }
+                            PaintingLock(resultCream, Modifier.size(43.dp))
                             Text("Locked", color = resultCream, fontSize = 17.sp)
                         }
                     }

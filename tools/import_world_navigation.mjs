@@ -26,6 +26,7 @@ function writePickup(slug, output) {
     const g = createPickupGeometry(slug);
     // Bake size into the model so the animated pickup and its gaze collider agree.
     if (slug === 'bananito') g.scale(1.75, 1.75, 1.75);
+    if (slug === 'tung-tung-tung') g.scale(1.15, 1.15, 1.15);
     const {position, normal, color} = g.attributes;
     // Splat captures cannot light the meshes. Bake a hemisphere fill and the
     // website's elevated key into the original linear vertex colours. A small
@@ -207,7 +208,8 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
         pending.delete(target); current=target;
     }
     const courseSpeed = Math.max(1.9, Math.ceil(effort / 37 * 10)/10);
-    const runSpeed = slug === "secret-capybara-toilet" ? 2.0 : courseSpeed;
+    const fixedSpeeds = {"secret-capybara-toilet": 2.0, "niu-lai": 4.2, "tung-tung-tung": 2.2};
+    const runSpeed = fixedSpeeds[slug] ?? courseSpeed;
     // Verify the exported adjacency itself, including a return route from deep water.
     const queue = [0], seen = new Set(queue);
     for (let i=0; i<queue.length; i++) for (const n of nodes[queue[i]].slice(4)) {
@@ -220,9 +222,21 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
     const folder = path.join(dest,slug);
     mkdirSync(folder,{recursive:true});
     const graph = {cell:nav.cell, runSpeed, label:pickupThemes[slug].label.toLowerCase(), nodes, pickups:chosen};
-    if (slug === 'strawberlina') {
-        graph.spawnIndex = nodes.findIndex(([x,z]) => x === 2 && z === -5);
+    if (slug === 'tung-tung-tung') {
+        // Centre of the andesite road where it approaches the open pavilion.
+        graph.spawnIndex = nodes.findIndex(([x,z,,water]) => x === -7 && z === 25 && water === null);
         assert.ok(graph.spawnIndex >= 0);
+    }
+    if (slug === 'tralalero-tralala') {
+        // Inner shelf at the mouth of the blue channel.
+        graph.spawnIndex = nodes.findIndex(([x,z]) => x === 2 && z === -8);
+        assert.ok(graph.spawnIndex >= 0);
+    }
+    if (slug === 'strawberlina') {
+        graph.spawnIndex = nodes.findIndex(([x,z]) => x === 3 && z === -8);
+        assert.ok(graph.spawnIndex >= 0);
+        // Measured center of the stone tread in the detailed Dream House mesh.
+        nodes[graph.spawnIndex][2] = -1.029;
     }
     writeFileSync(path.join(folder,'navigation.json'),JSON.stringify(graph));
     writePickup(slug, slug === 'tung-tung-tung' ? path.join(dest,'..','tung-wood.glb') : path.join(folder,'pickup.glb'));

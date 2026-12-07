@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+world-sources/bananito/texture_mesh.glb filter=lfs diff=lfs merge=lfs -text
+world-sources/strawberlina/dream-house.glb filter=lfs diff=lfs merge=lfs -text

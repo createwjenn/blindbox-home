@@ -13,6 +13,7 @@ android {
 
     defaultConfig {
         applicationId = blindboxApplicationId
+        buildConfigField("boolean", "ALL_CHARACTERS_AVAILABLE", "false")
         minSdk = 35
         targetSdk = 35
         versionCode = 1
@@ -23,6 +24,14 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "ALL_CHARACTERS_AVAILABLE", "true")
+        }
+        create("worldTest") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+            applicationIdSuffix = ".worldtest"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -39,6 +48,7 @@ android {
         jvmTarget = "11"
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }

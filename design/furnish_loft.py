@@ -11,7 +11,7 @@ ASSETS=Path(__file__).resolve().parents[1]/'app/src/main/assets'
 PIVOTS={
  'stand':(0,0,-1.70),'console':(0,0,-4.12),'speaker-left':(-1.95,0,-4.15),'speaker-right':(1.95,0,-4.15),
  'arc-lamp':(-2.75,0,-3.95),'record-player':(-.55,.905,-4.12),'vinyl-rack':(.65,.905,-4.12),
- 'mushroom':(-1.18,.905,-4.12),'sofa':(2.14,0,-1.69),'wool-rug':(2.06,0,-.67),
+ 'mushroom':(-1.18,.905,-4.12),'sofa':(2.14,0,-1.69),'wool-rug':(1.80,0,-.67),
  'coffee-table':(2.10,0,-.33),'chair':(-3.22,0,.58),'ottoman':(-3.09,0,1.54),
  'sideboard':(-3.84,0,-1.38),'table-globe':(-3.68,.62,-1.53),'sofa-lamp':(3.64,0,-2.48),
  'orb':(3.66,0,1.72),'laurel-left':(-3.72,0,2.63),'laurel-right':(3.72,0,-3.55),

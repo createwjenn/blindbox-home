@@ -26,17 +26,13 @@ import kotlin.math.sqrt
 
 /** Tracks the active pointing hand or gaze for placement and ground navigation. */
 internal class PlacementPointer(private val motion: RoomMotion, private val hand: HandTrackingProvider?) {
-    companion object {
-        // Landing and room use separate pointers; request consent only once per Activity.
-        private val consentRequested = java.util.WeakHashMap<Activity, Boolean>()
-    }
     private val eyes = EyeTrackingProvider()
     private val body = BodyTrackingProvider
     private val sessions = mutableListOf<DataProvider<*>>()
     private val forward = Vector3(0f, 0f, -1f)
 
     private val optionalSensors = mapOf<DataProvider<*>, String>(
-        eyes to "com.picovr.permission.EYE_TRACKING",
+        eyes to EYE_PERMISSION,
     )
     private var placing = false
     private var placementHand: Boolean? = null // true = right; held for the entire placement
@@ -68,13 +64,6 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
         canEnableSensors = canEnable
         if (placing && body.supportState == DataProvider.SupportState.SUPPORTED) startOnce(body)
         else if (!placing && sessions.remove(body)) runCatching { body.stop() }
-    }
-
-    fun requestInitialConsent() {
-        val host = activity ?: return
-        if (!canEnableSensors || consentRequested.containsKey(host)) return
-        consentRequested[host] = true
-        enableSensors()
     }
 
     fun enableSensors() {
@@ -112,10 +101,11 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
 
     fun pointingSide(head: HMDPose): Int {
         val data = hand?.latestData ?: return 0
-        val rightAxis = head.rotation.rotateVector(Vector3(1f,0f,0f))
+        val forward = head.rotation.rotateVector(this.forward)
+        val rightAxis = Vector3(-forward.z, 0f, forward.x)
         return combinedPointDirection(
-            lateralPointDirection(data.left, rightAxis),
-            lateralPointDirection(data.right, rightAxis)
+            lateralPointDirection(data.left, rightAxis, 1, data.leftPinch?.pinchValue ?: 0f),
+            lateralPointDirection(data.right, rightAxis, -1, data.rightPinch?.pinchValue ?: 0f)
         )
     }
 
@@ -170,27 +160,40 @@ internal class PlacementPointer(private val motion: RoomMotion, private val hand
     }
 }
 
-/** The index direction is relative to the viewer, independent of which hand made the pose. */
-internal fun lateralPointDirection(hand: HandPose?, rightAxis: Vector3): Int {
-    if (hand == null) return 0
+/** A cross-body point requires the complete pose, including an upright, separated thumb. */
+internal fun lateralPointDirection(hand: HandPose?, rightAxis: Vector3, direction: Int, pinch: Float): Int {
+    if (hand == null || pinch >= .45f) return 0
     fun joint(index: Index) = hand.handJoints.firstOrNull { it.index == index }?.position
+    fun cosine(a: Vector3, b: Vector3) =
+        (a.x*b.x + a.y*b.y + a.z*b.z) / (a.length() * b.length())
     val palm = joint(Index.PALM) ?: return 0
     val base = joint(Index.INDEX_PROXIMAL) ?: return 0
+    val knuckle = joint(Index.INDEX_INTERMEDIATE) ?: return 0
     val tip = joint(Index.INDEX_TIP) ?: return 0
-    val index = tip - base
-    val length = index.length()
-    val reach = (tip - palm).length()
-    if (length !in .035f.. .14f || reach < (base - palm).length() + length * .45f) return 0
-    // The thumb can be upright. Only its actual contact with the index means a pinch.
-    if (joint(Index.THUMB_TIP)?.let { (it - tip).length() < length * .30f } == true) return 0
-    fun folded(finger: Index) = joint(finger)?.let { (it - palm).length() < reach * .80f } == true
-    if (!folded(Index.MIDDLE_TIP) || !(folded(Index.RING_TIP) || folded(Index.LITTLE_TIP))) return 0
-    val lateral = (index.x * rightAxis.x + index.y * rightAxis.y + index.z * rightAxis.z) / length
-    return when {
-        lateral > .68f -> 1
-        lateral < -.68f -> -1
-        else -> 0
+    val finger = tip - base
+    val length = finger.length()
+    if (length !in .035f.. .14f || !(cosine(knuckle-base, tip-knuckle) >= .80f) ||
+        !(direction * cosine(finger, rightAxis) >= .78f)) return 0
+
+    val thumbBase = joint(Index.THUMB_PROXIMAL) ?: return 0
+    val thumbJoint = joint(Index.THUMB_DISTAL) ?: return 0
+    val thumbTip = joint(Index.THUMB_TIP) ?: return 0
+    val thumb = thumbTip - thumbBase
+    val end = thumbTip - thumbJoint
+    if (!(thumb.y >= .65f * thumb.length() && end.y > .40f * end.length() &&
+          thumb.y > .32f * length && (thumbTip-tip).length() > .80f * length &&
+          kotlin.math.abs(cosine(finger, thumb)) < .60f)) return 0
+
+    fun curled(mcp: Index, pip: Index, distalTip: Index): Boolean {
+        val root = joint(mcp) ?: return false
+        val bend = joint(pip) ?: return false
+        val endpoint = joint(distalTip) ?: return false
+        return cosine(bend-root, endpoint-bend) < .30f &&
+            (endpoint-palm).length() < .80f * (tip-palm).length()
     }
+    return if (curled(Index.MIDDLE_PROXIMAL, Index.MIDDLE_INTERMEDIATE, Index.MIDDLE_TIP) &&
+        curled(Index.RING_PROXIMAL, Index.RING_INTERMEDIATE, Index.RING_TIP) &&
+        curled(Index.LITTLE_PROXIMAL, Index.LITTLE_INTERMEDIATE, Index.LITTLE_TIP)) direction else 0
 }
 
 internal fun combinedPointDirection(left: Int, right: Int) = (left + right).coerceIn(-1, 1)
@@ -207,7 +210,6 @@ internal fun rememberPlacementPointer(placing: Boolean, motion: RoomMotion): Pla
     LaunchedEffect(pointer, placing, activity) {
         while (true) {
             pointer.refresh(activity, placing)
-            pointer.requestInitialConsent()
             delay(750)
         }
     }

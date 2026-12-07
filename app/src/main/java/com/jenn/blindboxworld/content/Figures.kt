@@ -15,9 +15,17 @@ data class FigureInfo(
     val id: String, val rarity: Rarity, val sections: Int, val actorRigHeight: Float,
     val collectible: String, val swimNeckHeight: Float? = null,
 ) {
-    // The deck opens onto the beach to the west of Bananito's spawn.
-    val spawnFacing get() = if (id == "bananito") -98f else 0f
-    val spawnOrbit get() = 180f - spawnFacing
+    val spawnFacing get() = when (id) {
+        "tung-tung-tung" -> -171f // From the garden road toward the open timber pavilion.
+        "chill-guy" -> -119f // Face the glowing arch along the meadow path.
+        "bananito" -> -98f // Face the open beach between the stands.
+        "tralalero-tralala" -> -53f // Look along the blue channel through the rock arch.
+        "ballerina-capuccina" -> 8f // Down the carpeted flight toward the library.
+        "strawberlina" -> 37.230152f // Captured character heading for the castle landing.
+        else -> 0f
+    }
+    val alwaysSwimming get() = id == "tralalero-tralala"
+    val swimClearance get() = if (alwaysSwimming) .23f else 0f
     val hasWater get() = swimNeckHeight != null
 }
 

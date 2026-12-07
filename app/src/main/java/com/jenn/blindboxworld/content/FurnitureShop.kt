@@ -79,20 +79,17 @@ internal fun RoomLibrary(
     var swapError by remember(furnishing.swapSource) { mutableStateOf(false) }
     var itemNotice by remember { mutableStateOf<String?>(null) }
     var page by remember(section) { mutableIntStateOf(0) }
-    val decor = remember(furnishing, section, swapping, furnishing.storedPieces, furnishing.sold) {
-        when (section) {
-            LibrarySection.FURNITURE -> furnishing.catalogue.filter { it.category != "frame" } + loftPieces.filter { it.id in furnishing.sold && !it.wall } + furnishing.storedPieces.filterNot { it.wall }
-            LibrarySection.ART -> if (swapping) {
-                (furnishing.artworks + furnishing.storedArtwork + furnishing.catalogue.filter { it.category == "frame" && furnishing.own(it.id) })
-                    .filterNot { it.id == furnishing.swapSource }.sortedBy { !furnishing.own(it.id) }
-            } else furnishing.catalogue.filter { it.category == "frame" } + furnishing.artworks + furnishing.storedArtwork + loftPieces.filter { it.wall && it.id in furnishing.sold }
-            LibrarySection.ACCESSORIES -> emptyList()
-        }
+    val decor = when (section) {
+        LibrarySection.FURNITURE -> furnishing.catalogue.filter { it.category != "frame" } + loftPieces.filter { it.movable && !it.wall }
+        LibrarySection.ART -> if (swapping) {
+            furnishing.swapChoices
+        } else furnishing.artLibrary
+        LibrarySection.ACCESSORIES -> emptyList()
     }
     val accessories = remember(unlockedAccessories) { ACCESSORIES.sortedBy { it.id !in unlockedAccessories } }
     val isWardrobe = section == LibrarySection.ACCESSORIES
     val count = if (isWardrobe) accessories.size else decor.size
-    val pages = (count + LIBRARY_PAGE_SIZE - 1) / LIBRARY_PAGE_SIZE
+    val pages = ((count + LIBRARY_PAGE_SIZE - 1) / LIBRARY_PAGE_SIZE).coerceAtLeast(1)
     val shape = RoundedCornerShape(30.dp)
 
     Column(Modifier.width(PICKER_WIDTH_DP.dp).clip(shape)
@@ -109,7 +106,11 @@ internal fun RoomLibrary(
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (swapping) Text(if (swapError) "This artwork needs more wall space." else "Choose artwork for this spot.", color = paper, fontSize = 18.sp)
+            if (swapping) Text(when {
+                count == 0 -> "Collect or buy another artwork to swap."
+                swapError -> "This artwork needs more wall space."
+                else -> "Choose artwork for this spot."
+            }, color = paper, fontSize = 18.sp)
             else for (tab in LibrarySection.values()) {
                 ShopControl(tab.title, selected = section == tab) { section = tab }
             }
@@ -141,22 +142,26 @@ internal fun RoomLibrary(
                                 onClick = action?.let { open -> { open(accessory) } })
                         } else {
                             val item = decor[index]
-                            val owned = furnishing.own(item.id)
+                            val owned = furnishing.ownedCopies(item).isNotEmpty()
                             val painting = item.category == "art" && item.id !in furnishing.sold
                             val locked = !owned && (painting || balance < furnishing.buyPrice(item))
+                            val fits = !swapping || furnishing.canSwapArt(item.id)
                             val label = when {
+                                !fits -> "Needs more space"
                                 locked && painting -> "Locked · Win world"
                                 locked -> "Locked · ${furnishing.buyPrice(item)} coins"
                                 swapping -> "Swap here"
-                                item.id in furnishing.saved -> "Move item"
+                                owned && item.category != "art" -> "View item · Owned"
+                                item.id in furnishing.placedIds -> "Move item"
                                 owned && painting -> "Hang painting"
                                 owned && item.category == "frame" -> "Hang frame"
                                 owned -> "Place item"
                                 else -> "Buy · ${furnishing.buyPrice(item)} coins"
                             }
-                            LibraryTile(item.title, item.thumbnail, label, locked, cell,
+                            LibraryTile(item.title, item.thumbnail, label, locked || !fits, cell,
                                 onClick = {
-                                    if (locked) itemNotice = if (painting) "Win this world to unlock its painting."
+                                    if (!fits) swapError = true
+                                    else if (locked) itemNotice = if (painting) "Win this world to unlock its painting."
                                         else "${item.title}: needs ${furnishing.buyPrice(item)} coins. You have $balance (${furnishing.buyPrice(item) - balance} more needed)."
                                     else { itemNotice = null; if (swapping) swapError = !furnishing.swapArt(item.id) else onBuy(item.id) }
                                 })

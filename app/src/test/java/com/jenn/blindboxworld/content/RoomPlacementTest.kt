@@ -69,11 +69,12 @@ class RoomPlacementTest {
         assertNull(wallPose(eye, .2f, 1f, 0f, .04f))
     }
 
-    @Test fun stationaryOptionsRespectOwnershipProtectionAndPersistOnlyOnConfirmation() {
+    private fun preferences(): SharedPreferences {
         val storage = mutableMapOf<String, Any?>()
         val editor = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { self, method, args ->
             when (method.name) {
-                "putString", "putInt", "putStringSet" -> { storage[args[0] as String] = args[1]; self }
+                "clear" -> { storage.clear(); self }
+                "putString", "putInt", "putStringSet", "putBoolean" -> { storage[args[0] as String] = args[1]; self }
                 "remove" -> { storage.remove(args[0]); self }
                 "apply" -> null
                 else -> error("Unexpected editor call ${method.name}")
@@ -82,12 +83,335 @@ class RoomPlacementTest {
         val preferences = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
             when (method.name) {
                 "getString" -> storage[args[0]] ?: args[1]
-                "getStringSet", "getInt" -> storage[args[0]] ?: args[1]
+                "getStringSet", "getInt", "getBoolean" -> storage[args[0]] ?: args[1]
                 "contains" -> storage.containsKey(args[0])
                 "edit" -> editor
                 else -> error("Unexpected preference call ${method.name}")
             }
         } as SharedPreferences
+        return preferences
+    }
+
+    @Test fun resetRestartsOnboardingAndFirstDayDrawsEvenWithTheTesterPreviewEnabled() {
+        val prefs = preferences()
+        prefs.edit().putInt("coins", 83).putBoolean("homeIntroCompleted", true)
+            .putStringSet("figures", FIGURE_IDS.toSet()).putString("displayed", "niu-lai")
+            .putStringSet("roomFurniture", setOf("salon_gilt_frame")).putString("pendingPrize", "bananito")
+            .putString("lastDrawDay", "today").putString("freeDay", "today").apply()
+
+        resetPlayerProgress(prefs)
+        assertEquals(10, prefs.getInt("coins", -1))
+        assertFalse(prefs.getBoolean("homeIntroCompleted", false))
+        assertTrue(ownedCharacters(prefs, previewAll = true).isEmpty())
+        assertTrue(ownedCharacters(prefs, previewAll = false).isEmpty())
+        for (key in listOf("displayed", "roomFurniture", "pendingPrize", "lastDrawDay", "freeDay")) {
+            assertFalse(key, prefs.contains(key))
+        }
+        prefs.edit().putString("lastDrawDay", "today").putStringSet("accessories", setOf("new")).apply()
+        fun nextDraw() = drawCost(prefs.getString("lastDrawDay", null), "today", false, 9,
+            hasCharacter = ownedCharacters(prefs, previewAll = true).isNotEmpty())
+        assertEquals(1, nextDraw())
+        prefs.edit().putStringSet("figures", setOf("niu-lai")).apply()
+        assertEquals(setOf("niu-lai"), ownedCharacters(prefs, previewAll = true))
+        assertNull(nextDraw())
+    }
+
+    @Test fun everyUnlockedPaintingReplacesTheSelectedFrameOnItsActualMount() {
+        for (source in loftPieces.filter { it.swappableArt }) {
+            val prefs = preferences()
+            prefs.edit().putStringSet("worldPaintings", FIGURE_IDS.toSet()).apply()
+            val room = RoomFurnishing(emptyList(), prefs)
+            for (painting in room.artworks) {
+                room.openArtSwap(source.id)
+                assertTrue(room.canSwapArt(painting.id))
+                assertTrue(room.swapArt(painting.id))
+                val reloaded = RoomFurnishing(emptyList(), prefs)
+                assertFalse(source.id in reloaded.placedIds)
+                assertTrue(source.id in reloaded.storedArtwork.map { it.id })
+                assertTrue(painting.id in reloaded.placedIds)
+                val mount = reloaded.pose(painting.id)
+                val previous = room.pose(source.id)
+                assertEquals(previous.at.y, mount.at.y, 0f)
+                assertEquals(previous.yaw, mount.yaw, 0f)
+                assertEquals(previous.wallTurns, mount.wallTurns)
+                if (mount.yaw == -90f) {
+                    assertEquals(previous.at.z, mount.at.z, 0f)
+                    assertEquals(previous.at.x + source.mountingDepth, mount.at.x + painting.mountingDepth, .0001f)
+                } else {
+                    assertEquals(previous.at.x, mount.at.x, 0f)
+                    assertEquals(previous.at.z - source.mountingDepth, mount.at.z - painting.mountingDepth, .0001f)
+                }
+                assertNull(room.selected)
+                assertFalse(room.shopOpen)
+                assertFalse(reloaded.moved(painting.id))
+                room.openArtSwap(painting.id)
+                assertTrue(room.swapArt(source.id))
+                assertFalse(painting.id in room.placedIds)
+            }
+        }
+    }
+
+    @Test fun swapMenuOffersOtherOwnedArtAndTradesHangingPicturesAtTheirCenters() {
+        val prefs = preferences()
+        val room = RoomFurnishing(emptyList(), prefs)
+        room.openArtSwap("unboxing-print")
+        assertEquals(setOf("slop-print", "capybara-print", "ochre-canvas"), room.swapChoices.map { it.id }.toSet())
+        assertFalse(room.canSwapArt("art:niu-lai"))
+        val source = room.pose("unboxing-print")
+        val former = room.pose("slop-print")
+        assertTrue(room.swapArt("slop-print"))
+        val reloaded = RoomFurnishing(emptyList(), prefs)
+        assertEquals(source, reloaded.pose("slop-print"))
+        assertEquals(former, reloaded.pose("unboxing-print"))
+        assertTrue(reloaded.storedArtwork.isEmpty())
+        assertEquals("unboxing-print", reloaded.artLibrary.first().id)
+        reloaded.openArtSwap("slop-print")
+        assertEquals("unboxing-print", reloaded.swapChoices.first().id)
+        assertTrue(reloaded.swapArt("unboxing-print"))
+        assertEquals(source, reloaded.pose("unboxing-print"))
+    }
+
+    @Test fun swappingOntoMovedRotatedArtKeepsItsMountAndStoresAnOversizedOutgoingFrame() {
+        val prefs = preferences()
+        val rotated = DecorPose(RoomSpot(2.8f, 2.7f, 4.34f), 180f, wallTurns = 1)
+        prefs.edit().putString("decor.ochre-canvas", rotated.encode()).apply()
+        val room = RoomFurnishing(emptyList(), prefs)
+        room.openArtSwap("ochre-canvas")
+        // The large ochre picture overlaps the neighbouring Slop print at the little Capybara print's mount.
+        assertTrue(room.swapArt("capybara-print"))
+        val restored = RoomFurnishing(emptyList(), prefs)
+        val mount = restored.pose("capybara-print")
+        assertEquals(rotated.at.x, mount.at.x, .0001f)
+        assertEquals(rotated.at.y, mount.at.y, 0f)
+        assertEquals(rotated.at.z + .077f, mount.at.z + .027f, .0001f)
+        assertEquals(rotated.wallTurns, mount.wallTurns)
+        assertEquals(rotated.yaw, mount.yaw, 0f)
+        assertFalse("ochre-canvas" in restored.placedIds)
+        assertTrue(restored.storedArtwork.any { it.id == "ochre-canvas" })
+    }
+
+    @Test fun aStoredOriginalWithAnOldPoseStaysHiddenWhenHangingAPurchasedFrame() {
+        val prefs = preferences()
+        val frame = Furnishing("gallery_oak_frame", "Medium blank canvas", .61f, .77f, .061f,
+            wall = true, price = 10, category = "frame")
+        prefs.edit().putStringSet("roomFurniture", setOf(frame.id))
+            .putStringSet("storedRoomArt", setOf("slop-print"))
+            .putString("decor.slop-print", DecorPose(RoomSpot(-.62f, 1.47f, -4.36f)).encode()).apply()
+        val room = RoomFurnishing(listOf(frame), prefs)
+        assertFalse(room.visibleAtAim("slop-print"))
+        room.openArtSwap("unboxing-print")
+        assertTrue(room.swapArt(frame.id))
+        val reloaded = RoomFurnishing(listOf(frame), prefs)
+        val original = loftPieces.single { it.id == "unboxing-print" }
+        assertEquals(original.origin!!.y, reloaded.spot(frame.id).y, 0f)
+        assertEquals(original.origin.z - original.mountingDepth, reloaded.spot(frame.id).z - frame.mountingDepth, .0001f)
+        assertTrue(reloaded.visibleAtAim(frame.id))
+        assertFalse(reloaded.visibleAtAim("unboxing-print"))
+        assertFalse(reloaded.visibleAtAim("slop-print"))
+    }
+
+    @Test fun twoFramesOfOneDesignKeepIndependentPrintsAndMountsAfterReload() {
+        val prefs = preferences()
+        val frame = Furnishing("gallery_oak_frame", "Oak frame", .44f, .56f, .05f,
+            wall = true, price = 10, category = "frame")
+        var room = RoomFurnishing(listOf(frame), prefs)
+        var coins = 30
+        fun buyAndHang(): String {
+            room.purchaseCopy(frame.id, coins) { coins = it }
+            val id = requireNotNull(room.carrying)
+            room.rotate(1)
+            assertTrue(room.selectOption(id, room.placementOptions(id, emptyList()).first(), emptyList()))
+            assertTrue(room.putDown())
+            return id
+        }
+        val first = buyAndHang()
+        val second = buyAndHang()
+        val mounts = room.saved
+        assertNotEquals(first, second)
+        assertEquals(10, coins)
+        assertNotEquals(mounts[first], mounts[second])
+        for ((id, print) in listOf(first to "unboxing-print", second to "capybara-print")) {
+            room.openArtSwap(id)
+            assertTrue(room.swapArt(print))
+            assertTrue(print in room.placedIds)
+        }
+        room = RoomFurnishing(listOf(frame), prefs)
+        assertEquals(frame.asset, room.pieces.getValue(second).asset)
+        assertEquals(mounts, room.saved)
+        assertEquals(mapOf(first to "unboxing-print", second to "capybara-print"), room.framedArtwork)
+        room.openArtSwap(first)
+        assertFalse(room.canSwapArt(second))
+        assertTrue(room.swapArt("slop-print"))
+        room.openArtSwap(first)
+        assertEquals("unboxing-print", room.swapChoices.first().id)
+        assertTrue(room.swapArt("unboxing-print"))
+        assertTrue(room.sell(second, coins, emptySet()) { coins = it })
+        room = RoomFurnishing(listOf(frame), prefs)
+        assertEquals(mapOf(first to "unboxing-print"), room.framedArtwork)
+        assertEquals(mounts[first], room.pose(first))
+        assertFalse(room.own(second))
+        assertEquals(15, coins)
+    }
+
+    @Test fun additionalChairCanBeStoredPlacedOrRefundedWithoutMovingTheOriginal() {
+        val prefs = preferences()
+        var room = RoomFurnishing(emptyList(), prefs)
+        val original = room.pose("chair")
+        var coins = 24
+        room.purchaseCopy("chair", coins) { coins = it }
+        val second = requireNotNull(room.carrying)
+        assertEquals(12, coins)
+        room.cancel()
+        room = RoomFurnishing(emptyList(), prefs)
+        assertTrue(room.own(second))
+        assertFalse(second in room.placedIds)
+        room.purchaseCopy("chair", coins) { coins = it }
+        val third = requireNotNull(room.carrying)
+        assertEquals(0, coins)
+        assertTrue(room.returnPurchase(coins) { coins = it })
+        assertFalse(room.own(third))
+        assertEquals(12, coins)
+        room.purchaseCopy("chair", 0) { fail("Insufficient funds must not debit coins") }
+        assertNull(room.carrying)
+        room.buyOrCarry(second, coins) { fail("Placing an owned copy must be free") }
+        assertTrue(room.selectOption(second, room.placementOptions(second, emptyList()).first(), emptyList()))
+        assertTrue(room.putDown())
+        assertEquals(original, room.pose("chair"))
+        assertTrue(room.sell(second, coins, emptySet()) { coins = it })
+        assertTrue("chair" in room.placedIds)
+        assertEquals(18, coins)
+    }
+
+    @Test fun putBackRefundsOnlyTheActivePurchaseAndRestoresShopStock() {
+        val prefs = preferences()
+        val piece = Furnishing("test-chair", "Armchair", .6f,.8f,.7f, price=15, category="chair")
+        var balance = 30
+        val room = RoomFurnishing(listOf(piece),prefs)
+        room.buyOrCarry(piece.id,balance) { balance=it }
+        assertEquals(15,room.returnAmount)
+        assertTrue(room.returnPurchase(balance) { balance=it })
+        assertEquals(30,balance)
+        assertFalse(room.own(piece.id))
+        assertFalse(room.returnPurchase(balance) { fail() })
+        room.buyOrCarry(piece.id,balance) { balance=it }
+        room.cancel()
+        room.begin(piece.id)
+        assertEquals(0,room.returnAmount)
+        assertTrue(room.own(piece.id))
+        room.cancel()
+        assertTrue(room.sell("mushroom",balance,emptySet()) { balance=it })
+        val beforeRebuy = balance
+        room.buyOrCarry("mushroom",balance) { balance=it }
+        assertTrue(room.returnPurchase(balance) { balance=it })
+        val reopened = RoomFurnishing(listOf(piece),prefs)
+        assertTrue("mushroom" in reopened.sold)
+        assertFalse("mushroom" in reopened.placedIds)
+        assertEquals(beforeRebuy,prefs.getInt("coins",0))
+    }
+
+    @Test fun shopReturnLeavesRoomForTheMenuAndEverySpotAndRotationHandle() {
+        val chair = Furnishing("test-chair","Armchair",.945f,.934f,.813f,category="chair",price=30)
+        val room = RoomFurnishing(listOf(chair),preferences())
+        val view = viewReturningFromShop(3.11f,2.54f)
+        val eye = RoomSpot(view.x,view.y,view.z)
+        val spots = room.placementOptions(chair.id,emptyList())
+        val layout = FurnitureControlLayout(eye,roomHudOccluders(room,emptyList()))
+        fun yaw(p: DecorPose) = Math.toDegrees(kotlin.math.atan2(eye.x-p.at.x,eye.z-p.at.z).toDouble()).toFloat()
+        for (p in spots) assertNotNull(layout.spot(placementButtonSpot(chair,p,yaw(p)),.24f))
+        for (p in spots) for (side in listOf(-1,1))
+            assertNotNull(layout.spot(rotationButtonSpot(chair,p,yaw(p),side),.19f))
+        assertNotNull(layout.menu(view.heading,.32f,spots.map { placementVolume(chair,it) }))
+    }
+
+    @Test fun chairPlacementOffersLivingSpaceAndKeepsDisplacedFurniture() {
+        val prefs = preferences()
+        val item = Furnishing("test-chair","Armchair",.945f,.934f,.813f,category="chair",price=30)
+        val room = RoomFurnishing(listOf(item),prefs)
+        room.buyOrCarry(item.id,40) { assertEquals(10,it) }
+        val options = room.placementOptions(item.id,emptyList())
+        assertEquals(3,options.size)
+        assertTrue(options.any { kotlin.math.hypot(it.at.x-2.1f,it.at.z+.33f)<1.9f })
+        assertTrue(options.all { it.at.z >= -1.69f && kotlin.math.abs(it.at.x)<3.35f &&
+            !(it.at.x>1.95f && it.at.z>2f) })
+        assertFalse(room.chooseReplacement("arc-lamp",emptyList()))
+        assertFalse(room.chooseReplacement("piggy-bank",emptyList()))
+        assertFalse(room.chooseReplacement("chair",listOf(room.spot("chair").copy(y=.431f))))
+        assertTrue(room.chooseReplacement("chair",emptyList()))
+        room.rotate(-1)
+        assertEquals(270f,room.replacementPose("chair",emptyList())!!.yaw,0f)
+        assertFalse(item.id in room.placedIds)
+        val savedSpot = room.spot("chair")
+        assertTrue(room.confirmReplacement(emptyList()))
+        assertNull(room.carrying)
+        val reopened = RoomFurnishing(listOf(item),prefs)
+        assertEquals(savedSpot,reopened.spot(item.id))
+        assertEquals(270f,reopened.pose(item.id).yaw,0f)
+        assertTrue(reopened.storedPieces.any { it.id=="chair" })
+        assertFalse("chair" in reopened.placedIds)
+        assertEquals(10,prefs.getInt("coins",0))
+        reopened.begin("chair")
+        assertTrue(reopened.chooseReplacement(item.id,emptyList()))
+        reopened.cancel()
+        assertTrue(item.id in reopened.placedIds)
+        assertFalse("chair" in reopened.placedIds)
+    }
+
+    @Test fun rotationButtonsBracketTheViewedPieceAtMidHeight() {
+        val chair = Furnishing("seat","Chair",.8f,1f,.5f)
+        val pose = DecorPose(RoomSpot(1f,.6f,.3f),90f)
+        val left = rotationButtonSpot(chair,pose,0f,-1)
+        val right = rotationButtonSpot(chair,pose,0f,1)
+        assertTrue(left.x + ROTATION_BUTTON_METRES/2 < pose.at.x-chair.depth/2)
+        assertTrue(right.x - ROTATION_BUTTON_METRES/2 > pose.at.x+chair.depth/2)
+        assertEquals(1.1f,right.y,.001f)
+        assertEquals(right.y,left.y,.001f)
+        assertTrue(rotationButtonSpot(chair,pose,180f,-1).x > pose.at.x)
+        val art = loftPieces.first { it.id == "ochre-canvas" }
+        val wall = DecorPose(art.origin!!,art.baseYaw,wallTurns=1)
+        val at = rotationButtonSpot(art,wall,-90f,1)
+        assertEquals(wall.at.y,at.y,.001f)
+        assertTrue(at.z-wall.at.z > art.height/2)
+    }
+
+    @Test fun widenedDefaultRugContainsTheWholeDisplayStand() {
+        val stand = loftPieces.first { it.id == "stand" }
+        val rug = loftPieces.first { it.id == "wool-rug" }
+        val s = stand.origin!!
+        val r = rug.origin!!
+        assertTrue(kotlin.math.abs(s.x-r.x)+stand.width/2 < rug.width/2)
+        assertTrue(kotlin.math.abs(s.z-r.z)+stand.depth/2 < rug.depth/2)
+        assertEquals(4.04f,r.x+rug.width/2,.001f)
+    }
+
+    @Test fun arrowsPreviewInPlaceAndRespectRotatedBounds() {
+        val room = RoomFurnishing(emptyList(),preferences())
+        room.begin("chair")
+        val before = room.pose("chair")
+        room.rotate(1)
+        assertEquals(before.copy(yaw=90f),room.visualPose("chair"))
+        assertEquals(before,room.pose("chair"))
+        val pose = room.inPlacePose(emptyList())!!
+        assertEquals(90f,pose.yaw,0f)
+        assertEquals(before.at,pose.at)
+        val chair = room.pieces.getValue("chair")
+        assertEquals(chair.depth,pose.widthOf(chair),0f)
+        repeat(3) { room.rotate(1) }
+        assertNull(room.inPlacePose(emptyList()))
+        room.rotate(-1)
+        assertTrue(room.selectInPlace(emptyList()))
+        assertTrue(room.putDown())
+        assertEquals(270f,room.pose("chair").yaw,0f)
+        room.begin("unboxing-print")
+        room.rotate(1)
+        val wall = room.placementOptions("unboxing-print",emptyList()).first()
+        val frame = room.pieces.getValue("unboxing-print")
+        assertEquals(frame.height, wall.wallWidth(frame),0f)
+        assertEquals(wall,DecorPose.decode(wall.encode()))
+        assertEquals(0,DecorPose.decode("0.0,1.0,-4.0|0.0|")!!.wallTurns)
+    }
+
+    @Test fun stationaryOptionsRespectOwnershipProtectionAndPersistOnlyOnConfirmation() {
+        val preferences = preferences()
         val room = RoomFurnishing(emptyList(), preferences)
         val bank = room.pieces.getValue("piggy-bank")
         val table = room.surfaces().first { it.id == "coffee-table" }
@@ -135,12 +459,12 @@ class RoomPlacementTest {
         assertTrue(room.needsBase("piggy-bank"))
         var balance = 10
         assertTrue(room.sell("mushroom",balance,emptySet()) { balance=it })
-        assertEquals(13,balance)
+        assertEquals(16,balance)
         assertFalse(room.sell("mushroom",balance,emptySet()) { fail() })
         val restored = RoomFurnishing(emptyList(),preferences)
         assertFalse(restored.own("mushroom"))
         restored.buyOrCarry("mushroom",balance) { balance=it }
-        assertEquals(7,balance)
+        assertEquals(4,balance)
         assertFalse(restored.visibleAtAim("mushroom"))
         val slot = restored.placementOptions("mushroom",emptyList()).first()
         assertTrue(restored.selectOption("mushroom",slot,emptyList()))

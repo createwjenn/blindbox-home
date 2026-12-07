@@ -6,10 +6,13 @@ import kotlin.math.hypot
 /** Development-only inspection state. The broadcast that enables it is registered only in debuggable builds.
  * Route verification uses the real walker/collision/pickup path; it never grants items. */
 internal object WorldVerification {
+    data class View(val eye: Vector3, val yaw: Float, val pitch: Float)
+    var view: View? = null
     var focus: Vector3? = null
+    var walkFirst = false
     var route = false
     var active = false
-    fun reset() { focus = null; route = false; active = false }
+    fun reset() { view = null; focus = null; walkFirst = false; route = false; active = false }
 }
 
 internal class WorldRouteReplay(private val terrain: WorldTerrain) {
@@ -47,8 +50,9 @@ internal class WorldRouteReplay(private val terrain: WorldTerrain) {
             path.removeFirst()
             if (path.isEmpty()) { visited.add(target); target = -1 }
         } else {
-            val dt = minOf(seconds, length*WORLD_SCALE/walker.pace(1f))
-            walker.advance(dx/length,dz/length,1f,dt,0f,caught)
+            val strength = if (WorldVerification.walkFirst && visited.isEmpty()) .38f else 1f
+            val dt = minOf(seconds, length*WORLD_SCALE/walker.pace(strength))
+            walker.advance(dx/length,dz/length,strength,dt,0f,caught)
         }
     }
 }

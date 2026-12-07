@@ -54,7 +54,7 @@ def panorama(source, origin, size=(1024, 512)):
     return result
 
 
-def sphere(output, image):
+def sphere(output, image, *, lossless=False):
     pos=[]; uv=[]; faces=[]
     sides=64; bands=32
     for j in range(bands+1):
@@ -67,7 +67,11 @@ def sphere(output, image):
         for i in range(sides):
             a=j*(sides+1)+i;b=a+sides+1
             faces.extend([a,b,a+1,a+1,b,b+1])
-    photo=io.BytesIO();image.save(photo,'JPEG',quality=91)
+    photo=io.BytesIO()
+    if lossless:
+        image.save(photo, 'PNG')
+    else:
+        image.save(photo, 'JPEG', quality=91)
     binary=bytearray(); views=[]
     for data in (np.array(pos,'<f4').tobytes(),np.array(uv,'<f4').tobytes(),
                  np.array(faces,'<u2').tobytes(),photo.getvalue()):
@@ -75,7 +79,7 @@ def sphere(output, image):
     doc=dict(asset={'version':'2.0'},scene=0,scenes=[{'nodes':[0]}],nodes=[{'mesh':0}],
         meshes=[{'primitives':[{'attributes':{'POSITION':0,'TEXCOORD_0':1},'indices':2,'material':0}]}],
         materials=[{'doubleSided':True,'extensions':{'KHR_materials_unlit':{}},'pbrMetallicRoughness':{'baseColorTexture':{'index':0}}}],
-        extensionsUsed=['KHR_materials_unlit'],textures=[{'source':0}],images=[{'bufferView':3,'mimeType':'image/jpeg'}],
+        extensionsUsed=['KHR_materials_unlit'],textures=[{'source':0}],images=[{'bufferView':3,'mimeType':'image/png' if lossless else 'image/jpeg'}],
         bufferViews=views,accessors=[{'bufferView':0,'componentType':5126,'type':'VEC3','count':len(pos),'min':[-45,-45,-45],'max':[45,45,45]},
             {'bufferView':1,'componentType':5126,'type':'VEC2','count':len(uv)}, {'bufferView':2,'componentType':5123,'type':'SCALAR','count':len(faces)}])
     write_glb(output,doc,binary)
@@ -87,7 +91,7 @@ if __name__=='__main__':
         src=args.dist/'assets'/folder
         sx,sy,sz=json.loads((src/'navigation-playable.json').read_text())['spawn']
         size = (2048, 1024) if slug == 'strawberlina' else (1024, 512)
-        if slug != 'bananito':
+        if slug not in ('bananito', 'strawberlina', 'secret-capybara-toilet'):
             pic=panorama(src/'ceramic.spz',(sx,sy+.56,sz+1.08),size)
             sphere(ASSETS/'worlds'/slug/'horizon.glb',pic)
         srcpic=args.dist/'assets/world-wallpapers'/f'{slug}.png'

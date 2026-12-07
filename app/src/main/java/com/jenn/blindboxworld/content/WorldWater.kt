@@ -26,28 +26,84 @@ internal class SwimWake {
 }
 
 internal fun hasRippleWater(figure: String) =
-    figure == "secret-capybara-toilet" || figure == "niu-lai" ||
-        figure == "tralalero-tralala" || figure == "tung-tung-tung"
+    figure == "strawberlina" || figure == "bananito" ||
+        figure == "niu-lai" ||
+        figure == "tralalero-tralala" || figure == "tung-tung-tung" || figure == "secret-capybara-toilet"
 
 /** Transparent highlights reveal the reflection, rocks, plants and fish in the original captures. */
-internal suspend fun animateWorldWater(world: Entity, context: Context, figure: String, wake: SwimWake) = coroutineScope {
+internal suspend fun animateWorldWater(world: Entity, context: Context, figure: String, wake: SwimWake, cattle: ValleyCattle?, eye: () -> Vector3?) = coroutineScope {
     val folder = "worlds/$figure"
-    val shores = context.assets.list(folder).orEmpty().filter { it.startsWith("shoreline") && it.endsWith(".bin") }
-    for (name in shores) launch {
-        val field = context.assets.open("$folder/$name").use { DataInputStream(it).use(::PondWaves) }
-        animateWaterLayer(world, field, wake)
+    if (figure == "strawberlina" || figure == "bananito") {
+        val coast = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            context.assets.open("$folder/coast.bin").buffered().use {
+                CoastalWaves(DataInputStream(it), beach = figure == "bananito")
+            }
+        }
+        val ripples = try {
+            TextureResource.load("worlds/coastal-ripples.png", com.pico.spatial.core.ecs.LoadType.FROM_ASSETS,
+                TextureCreateOption()).also { it.toGlobal() }
+        } catch (e: ResourceLoadingException) {
+            android.util.Log.w("WorldWater", "Drawing swells without the fine wind texture", e)
+            null
+        }
+        try { animateWaterLayer(world, coast, wake, ripples) } finally { ripples?.close() }
+        return@coroutineScope
     }
-    if (figure == "niu-lai") launch { animateWaterLayer(world, Waterfall(), wake) }
+    val pond = when (figure) {
+        "tung-tung-tung" -> "villa" to WaterCapture.VILLA
+        "tralalero-tralala" -> "temple" to WaterCapture.TEMPLE
+        "secret-capybara-toilet" -> "garden-pond" to WaterCapture.GARDEN
+        else -> null
+    }
+    if (pond != null) {
+        val (name, capture) = pond
+        val assets = "$folder/$name"
+        val field = context.assets.open("$assets/surface.bin").buffered().use {
+            ValleyLake(DataInputStream(it), capture, eye)
+        }
+        val texture = TextureResource.load("$assets/reflection.jpg", com.pico.spatial.core.ecs.LoadType.FROM_ASSETS,
+            TextureCreateOption()).also { it.toGlobal() }
+        try { animateWaterLayer(world, field, wake, texture, repeatTexture = capture == WaterCapture.TEMPLE) }
+        finally { texture.close() }
+        return@coroutineScope
+    }
+    if (figure == "niu-lai") {
+        val valley = "$folder/valley"
+        suspend fun draw(field: WaterLayer, image: String) {
+            val texture = TextureResource.load("$valley/$image", com.pico.spatial.core.ecs.LoadType.FROM_ASSETS,
+                TextureCreateOption()).also { it.toGlobal() }
+            try { animateWaterLayer(world, field, wake, texture, repeatTexture = true) }
+            finally { texture.close() }
+        }
+        launch {
+            val lake = context.assets.open("$valley/lake.bin").buffered().use { ValleyLake(DataInputStream(it), eye = eye) }
+            launch { cattle?.animate(world, lake) }
+            launch { draw(lake.windLayer(), "wind-glints.png") }
+            draw(lake, "reflection.png")
+        }
+        launch {
+            val falls = context.assets.open("$valley/waterfall.bin").buffered().use { Waterfall(DataInputStream(it)) }
+            draw(falls, "fall-filaments.png")
+        }
+    } else {
+        val shores = context.assets.list(folder).orEmpty().filter { it.startsWith("shoreline") && it.endsWith(".bin") }
+        for (name in shores) launch {
+            val field = context.assets.open("$folder/$name").buffered().use { PondWaves(DataInputStream(it)) }
+            animateWaterLayer(world, field, wake)
+        }
+    }
     Unit
 }
 
-private interface WaterLayer {
+internal interface WaterLayer {
+    val positions: FloatArray? get() = null
+    val uv: FloatArray? get() = null
     val rgba: ByteArray
     fun shade(seconds: Float, wake: SwimWake)
     fun createMesh(): MeshResource
 }
 
-private suspend fun animateWaterLayer(world: Entity, field: WaterLayer, wake: SwimWake) {
+private suspend fun animateWaterLayer(world: Entity, field: WaterLayer, wake: SwimWake, texture: TextureResource? = null, repeatTexture: Boolean = false) {
     val mesh = field.createMesh()
     val material = UnlitMaterial.create(BlendingMode.TRANSPARENT)
     val surface = Entity()
@@ -59,15 +115,23 @@ private suspend fun animateWaterLayer(world: Entity, field: WaterLayer, wake: Sw
         material.setDepthWrite(false)
         material.setOpacity(1f)
         material.setBaseColor(Color4.WHITE)
+        if (texture != null) material.setBaseColorTextureParameter(MaterialTextureParameter(texture, MaterialTextureSampler().apply {
+            val wrap = if (repeatTexture) SamplerWrapMode.REPEAT else SamplerWrapMode.CLAMP_TO_EDGE
+            sWrapMode = wrap
+            tWrapMode = wrap
+        }, 0))
         surface.components.set(TransformComponent())
         surface.components.set(ModelComponent(mesh, material))
         if (!world.valid || !world.addChild(surface)) return
+        if (texture != null) android.util.Log.i("WorldWater", "Mounted ${field.javaClass.simpleName} with animated texture")
         val start = withFrameNanos { it }
         var last = start
         while (world.valid && surface.valid) {
             val frame = withFrameNanos { it }
             if (frame - last < 50_000_000L) continue
             field.shade((frame - start) * 1e-9f, wake)
+            field.positions?.let { xyz -> mesh.updateRawMeshVertexBuffer(0) { it.asFloatBuffer().put(xyz); true } }
+            field.uv?.let { uv -> mesh.updateRawMeshVertexBuffer(2) { it.asFloatBuffer().put(uv); true } }
             mesh.updateRawMeshVertexBuffer(1) { it.put(field.rgba); true }
             last = frame
         }
@@ -96,6 +160,7 @@ private class PondWaves(data: DataInputStream) : WaterLayer {
     private val cosZ = FloatArray(count)
     override val rgba = ByteArray(count * 4)
     private val indices: IntArray
+    private val bounds: BoundingBox
 
     init {
         var vertex = 0
@@ -129,6 +194,7 @@ private class PondWaves(data: DataInputStream) : WaterLayer {
             faces[n++] = c; faces[n++] = b; faces[n++] = d
         }
         indices = faces.copyOf(n)
+        bounds = waterBounds(xyz)
         shade(0f, SwimWake())
     }
 
@@ -167,19 +233,15 @@ private class PondWaves(data: DataInputStream) : WaterLayer {
         }
     }
 
-    override fun createMesh(): MeshResource {
-        val extentX = (columns - 1) * spacing * .5f
-        val extentZ = (rows - 1) * spacing * .5f
-        val bounds = BoundingBox(Vector3(x0 + extentX, level, z0 + extentZ), Vector3(extentX, .01f, extentZ))
-        return createWaterMesh(xyz, rgba, indices, bounds)
-    }
+    override fun createMesh() = createWaterMesh(xyz, rgba, indices, bounds)
 }
 
 /** Animated streaks aligned to the scanned waterfall in Niu Lai's original world-waterfall.js. */
-private class Waterfall : WaterLayer {
+internal class Waterfall(data: DataInputStream) : WaterLayer {
     private val columns = 65
     private val rows = 73
-    private val xyz = FloatArray(columns * rows * 3)
+    private val xyz = FloatArray(columns * rows * 3) { data.readFloat() }
+    override val uv = FloatArray(columns * rows * 2)
     private val edge = FloatArray(columns * rows)
     override val rgba = ByteArray(columns * rows * 4)
     private val indices = IntArray((columns - 1) * (rows - 1) * 6)
@@ -191,17 +253,13 @@ private class Waterfall : WaterLayer {
             val k = j * columns + i
             val u = i.toFloat() / (columns - 1)
             val v = j.toFloat() / (rows - 1)
-            val x = (u - .5f) * 1.25f
-            xyz[3*k] = -4.5f + cos(.15f) * x
-            xyz[3*k+1] = -.15f + (v - .5f) * 4.1f
-            xyz[3*k+2] = -21.5f - sin(.15f) * x
             edge[k] = smooth(u/.14f) * smooth((1f-u)/.14f) * smooth(v/.08f) * smooth((1f-v)/.08f)
             if (i + 1 < columns && j + 1 < rows) {
                 indices[triangle++] = k; indices[triangle++] = k + 1; indices[triangle++] = k + columns
                 indices[triangle++] = k + 1; indices[triangle++] = k + columns + 1; indices[triangle++] = k + columns
             }
-            rgba[4*k] = 171.toByte()
-            rgba[4*k+1] = 220.toByte()
+            rgba[4*k] = 243.toByte()
+            rgba[4*k+1] = 249.toByte()
             rgba[4*k+2] = 255.toByte()
         }
         shade(0f, SwimWake())
@@ -214,31 +272,51 @@ private class Waterfall : WaterLayer {
             for (i in 0 until columns) {
                 val u = i.toFloat() / (columns - 1)
                 val k = j * columns + i
-                val stripe = .5f + .5f * sin(u * 61f + bend)
-                val flow = .5f + .5f * sin(v * 38f + seconds * 8f + u * 19f)
-                rgba[4*k+3] = (89f * edge[k] * stripe * stripe * stripe * stripe *
-                    (.35f + .65f * flow * flow * flow)).toInt().toByte()
+                // v increases upstream. Scrolling forward in texture space
+                // therefore carries the filaments from the cliff lip to the lake.
+                uv[2*k] = u*.84f+.018f*bend+.012f*sin(v*19f+seconds*1.3f)
+                uv[2*k+1] = v*2.4f+(seconds*.94f)%1f
+                val stream = .55f+.45f*sin(u*37f+bend)
+                val churn = (1f-v)*(1f-v)*(.55f+.45f*sin(v*29f+seconds*7f+u*17f))
+                rgba[4*k+3] = (edge[k]*(125f+72f*stream+53f*churn)).toInt().toByte()
             }
         }
     }
 
-    override fun createMesh() = createWaterMesh(xyz, rgba, indices,
-        BoundingBox(Vector3(-4.5f, -.15f, -21.5f), Vector3(.65f, 2.1f, .12f)))
+    override fun createMesh() = createWaterMesh(xyz, rgba, indices, waterBounds(xyz), "Waterfall curtains", uv)
 }
 
-private fun createWaterMesh(xyz: FloatArray, rgba: ByteArray, indices: IntArray, bounds: BoundingBox): MeshResource {
+internal fun waterBounds(xyz: FloatArray): BoundingBox {
+    val min = FloatArray(3) { Float.POSITIVE_INFINITY }
+    val max = FloatArray(3) { Float.NEGATIVE_INFINITY }
+    for (i in xyz.indices) {
+        val axis = i % 3
+        min[axis] = minOf(min[axis], xyz[i])
+        max[axis] = maxOf(max[axis], xyz[i])
+    }
+    val low = Vector3(min[0], min[1], min[2])
+    val high = Vector3(max[0], max[1], max[2])
+    return BoundingBox((low + high) * .5f, (high - low) * .5f + Vector3(.01f, .035f, .01f))
+}
+
+internal fun createWaterMesh(xyz: FloatArray, rgba: ByteArray, indices: IntArray, bounds: BoundingBox, name: String = "Water ripples", uv: FloatArray? = null): MeshResource {
     return RawMeshDescriptorBuilder().use { builder ->
         builder.streamLayout(RawMeshStreamLayout(0, 0, 12))
             .streamLayout(RawMeshStreamLayout(1, 0, 4))
-            .streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.POSITION, MeshVertexAttributeType.FLOAT3))
+        if (uv != null) {
+            builder.streamLayout(RawMeshStreamLayout(2, 0, 8))
+                .streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.UV0, MeshVertexAttributeType.FLOAT2, false, 0, 2))
+        }
+        builder.streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.POSITION, MeshVertexAttributeType.FLOAT3))
             .streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.COLOR, MeshVertexAttributeType.UBYTE4, true, 0, 1))
             .vertexCount(xyz.size / 3).indexCount(indices.size).indexType(MeshIndexSizeType.UNSIGNED_INT)
-            .isDynamic(true).boundingBox(bounds).addSubMesh(0, indices.size, 0, "Water surface").build().use { desc ->
+            .isDynamic(true).boundingBox(bounds).addSubMesh(0, indices.size, 0, name).build().use { desc ->
                 RawMesh.create(desc).use { raw ->
                     check(raw.populateVertexBuffer(0) { it.asFloatBuffer().put(xyz); true })
                     check(raw.populateVertexBuffer(1) { it.put(rgba); true })
+                    if (uv != null) check(raw.populateVertexBuffer(2) { it.asFloatBuffer().put(uv); true })
                     check(raw.populateIndicesBuffer { it.asIntBuffer().put(indices); true })
-                    MeshResource.createWithRawMesh(raw, "Water ripples")
+                    MeshResource.createWithRawMesh(raw, name)
                 }
             }
     }

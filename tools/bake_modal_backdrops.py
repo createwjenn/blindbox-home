@@ -59,5 +59,7 @@ if __name__ == '__main__':
     out = ASSETS/'atmosphere/modal'
     out.mkdir(exist_ok=True)
     for slug in WORLDS:
+        if not (ASSETS/'worlds'/slug/'horizon.glb').is_file():
+            continue
         sphere(out/f'{slug}.glb',blur_panorama(source_panorama(ASSETS/'worlds'/slug/'horizon.glb')))
     room_backdrop(out/'room.glb')

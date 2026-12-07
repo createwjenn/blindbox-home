@@ -1,0 +1,144 @@
+#usda 1.0
+(
+    customLayerData = {
+        string Copyright = "Copyright 2022 - 2024 PICO. All rights reserved."
+        string RuntimeVersion = "Runtime V6.3.0.0.mol.20261018"
+        string Version = "Spatial Editor V6.2.7"
+    }
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root"
+{
+    def Xform "ShelfWash_0"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (-4.8, 2.45, -5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 4.5
+            color4f color = (1, 0.86, 0.67, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 220
+        }
+    }
+
+    def Xform "ShelfWash_1"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (-4.8, 2.45, -1.5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 4.5
+            color4f color = (1, 0.86, 0.67, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 220
+        }
+    }
+
+    def Xform "ShelfWash_2"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (-4.8, 2.45, 2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 4.5
+            color4f color = (1, 0.86, 0.67, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 220
+        }
+    }
+
+    def Xform "ShelfWash_3"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (-4.8, 2.45, 5.5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 4.5
+            color4f color = (1, 0.86, 0.67, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 220
+        }
+    }
+
+    def Xform "CeilingFill_0"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (2, 4.6, -5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 8
+            color4f color = (1, 0.94, 0.83, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 480
+        }
+    }
+
+    def Xform "CeilingFill_1"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (2, 4.6, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 8
+            color4f color = (1, 0.94, 0.83, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 480
+        }
+    }
+
+    def Xform "CeilingFill_2"
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (2, 4.6, 5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def SpatialComponent "PointLightComponent"
+        {
+            float attenuationRadius = 8
+            color4f color = (1, 0.94, 0.83, 1)
+            uniform token info:id = "PointLightComponent"
+            uint64 info:typeId = 10164309064531404901
+            float intensity = 480
+        }
+    }
+
+    def "shop_furnished_preview_3" (
+        prepend references = @../AI-Asset/shop-furnished-preview_3.usdz@
+    )
+    {
+        quatf xformOp:orient = (1, 0, 0, 0)
+        float3 xformOp:scale = (1, 1, 1)
+        float3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+    }
+}
+

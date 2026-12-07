@@ -26,9 +26,9 @@ class FurnitureAssetTest {
             val r=entry.asJsonArray;val id=r[0].asString
             assertTrue(ids.add(id))
             val price=r[4].asInt
-            assertTrue("$id price must be 10–30 in steps of five",price in 10..30 && price%5==0)
-            if (r[2].asString=="frame") assertEquals("$id frame price",10,price)
-            else assertTrue("$id must cost more than a frame",price>10)
+            assertTrue("$id price must be 20–60 in steps of ten",price in 20..60 && price%10==0)
+            if (r[2].asString=="frame") assertEquals("$id frame price",20,price)
+            else assertTrue("$id must cost more than a frame",price>20)
             assertTrue((5..7).all { r[it].asFloat>.02f })
             assertTrue(File(source,"res/drawable-nodpi/room_$id.png").isFile)
             assertTrue(header(File(folder,"$id.glb")).getAsJsonArray("meshes").size()>0)

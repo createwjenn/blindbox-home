@@ -323,17 +323,17 @@
       }
     },
     {
-      "contractId": "entity:b8ef6e116f182c19",
-      "semanticAnchor": "b8ef6e116f182c19",
+      "contractId": "entity:66e4f85293385416",
+      "semanticAnchor": "66e4f85293385416",
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/CollectibleAccessibility.kt",
         "line": 25,
         "endLine": 25,
-        "symbol": "registerPlacementPreview"
+        "symbol": "registerPlaceButton"
       },
       "semanticId": "room.placement.preview",
-      "label": "Placement preview",
+      "label": "Place item",
       "runtimeSelector": {
         "semanticId": "room.placement.preview"
       },
@@ -348,15 +348,15 @@
       ],
       "binding": {
         "kind": "spatial",
-        "ownerExpression": "model",
+        "ownerExpression": "panel",
         "sdkComponentDeclaration": true,
         "sdkActionRegistration": true,
         "actionHandlers": [
           {
             "key": "click",
-            "body": "onClick(\"Place here\", place)",
+            "body": "onClick(\"Place item\", place)",
             "symbols": [
-              "registerPlacementPreview"
+              "registerPlaceButton"
             ]
           }
         ]
@@ -803,13 +803,53 @@
       }
     },
     {
-      "contractId": "entity:3778ea6bd8097931",
-      "semanticAnchor": "3778ea6bd8097931",
+      "contractId": "entity:6662c0c98e51176f",
+      "semanticAnchor": "6662c0c98e51176f",
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
         "line": 26,
         "endLine": 26,
+        "symbol": "registerFurnitureAction"
+      },
+      "semanticId": "room.piggy-bank",
+      "label": "Room item",
+      "runtimeSelector": {
+        "semanticId": "room.piggy-bank"
+      },
+      "stateSources": [
+        "value"
+      ],
+      "actions": [
+        {
+          "key": "click",
+          "parameters": []
+        }
+      ],
+      "binding": {
+        "kind": "spatial",
+        "ownerExpression": "target",
+        "sdkComponentDeclaration": true,
+        "sdkActionRegistration": true,
+        "actionHandlers": [
+          {
+            "key": "click",
+            "body": "onClick(\"Show coin balance\", inspect)",
+            "symbols": [
+              "registerFurnitureAction"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "contractId": "entity:3778ea6bd8097931",
+      "semanticAnchor": "3778ea6bd8097931",
+      "kind": "entity",
+      "source": {
+        "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
+        "line": 27,
+        "endLine": 27,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.coffee-table",
@@ -848,8 +888,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 27,
-        "endLine": 27,
+        "line": 28,
+        "endLine": 28,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.chair",
@@ -888,8 +928,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 28,
-        "endLine": 28,
+        "line": 29,
+        "endLine": 29,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.ottoman",
@@ -928,8 +968,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 29,
-        "endLine": 29,
+        "line": 30,
+        "endLine": 30,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.sideboard",
@@ -968,8 +1008,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 30,
-        "endLine": 30,
+        "line": 31,
+        "endLine": 31,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.table-globe",
@@ -1008,8 +1048,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 31,
-        "endLine": 31,
+        "line": 32,
+        "endLine": 32,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.sofa-lamp",
@@ -1048,8 +1088,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 32,
-        "endLine": 32,
+        "line": 33,
+        "endLine": 33,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.orb",
@@ -1088,8 +1128,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 33,
-        "endLine": 33,
+        "line": 34,
+        "endLine": 34,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.laurel-left",
@@ -1128,8 +1168,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 34,
-        "endLine": 34,
+        "line": 35,
+        "endLine": 35,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.laurel-right",
@@ -1168,8 +1208,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 35,
-        "endLine": 35,
+        "line": 36,
+        "endLine": 36,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.dining-table",
@@ -1208,8 +1248,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 36,
-        "endLine": 36,
+        "line": 37,
+        "endLine": 37,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.chair-a",
@@ -1248,8 +1288,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 37,
-        "endLine": 37,
+        "line": 38,
+        "endLine": 38,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.chair-b",
@@ -1288,8 +1328,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 38,
-        "endLine": 38,
+        "line": 39,
+        "endLine": 39,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.chair-c",
@@ -1328,8 +1368,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 39,
-        "endLine": 39,
+        "line": 40,
+        "endLine": 40,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.chair-d",
@@ -1368,8 +1408,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 40,
-        "endLine": 40,
+        "line": 41,
+        "endLine": 41,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.ochre-canvas",
@@ -1408,8 +1448,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 41,
-        "endLine": 41,
+        "line": 42,
+        "endLine": 42,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.unboxing-print",
@@ -1448,8 +1488,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 42,
-        "endLine": 42,
+        "line": 43,
+        "endLine": 43,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.slop-print",
@@ -1488,8 +1528,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 43,
-        "endLine": 43,
+        "line": 44,
+        "endLine": 44,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.capybara-print",
@@ -1528,8 +1568,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 44,
-        "endLine": 44,
+        "line": 45,
+        "endLine": 45,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.calendar",
@@ -1568,8 +1608,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 45,
-        "endLine": 45,
+        "line": 46,
+        "endLine": 46,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.convex-mirror",
@@ -1608,8 +1648,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 46,
-        "endLine": 46,
+        "line": 47,
+        "endLine": 47,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.lotus_lounge",
@@ -1648,8 +1688,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 47,
-        "endLine": 47,
+        "line": 48,
+        "endLine": 48,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.sage_reader",
@@ -1688,8 +1728,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 48,
-        "endLine": 48,
+        "line": 49,
+        "endLine": 49,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.tangerine_club",
@@ -1728,8 +1768,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 49,
-        "endLine": 49,
+        "line": 50,
+        "endLine": 50,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.matcha_table",
@@ -1768,8 +1808,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 50,
-        "endLine": 50,
+        "line": 51,
+        "endLine": 51,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.onyx_nightstand",
@@ -1808,8 +1848,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 51,
-        "endLine": 51,
+        "line": 52,
+        "endLine": 52,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.coral_sidecar",
@@ -1848,8 +1888,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 52,
-        "endLine": 52,
+        "line": 53,
+        "endLine": 53,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.opal_saucer",
@@ -1888,8 +1928,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 53,
-        "endLine": 53,
+        "line": 54,
+        "endLine": 54,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.mint_beacon",
@@ -1928,8 +1968,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 54,
-        "endLine": 54,
+        "line": 55,
+        "endLine": 55,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.blush_lantern",
@@ -1968,8 +2008,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 55,
-        "endLine": 55,
+        "line": 56,
+        "endLine": 56,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.marigold_pouf",
@@ -2008,8 +2048,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 56,
-        "endLine": 56,
+        "line": 57,
+        "endLine": 57,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.plum_pouf",
@@ -2048,8 +2088,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 57,
-        "endLine": 57,
+        "line": 58,
+        "endLine": 58,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.cloud_pouf",
@@ -2088,8 +2128,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 58,
-        "endLine": 58,
+        "line": 59,
+        "endLine": 59,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.fern_bowl",
@@ -2128,8 +2168,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 59,
-        "endLine": 59,
+        "line": 60,
+        "endLine": 60,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.olive_tree",
@@ -2168,8 +2208,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 60,
-        "endLine": 60,
+        "line": 61,
+        "endLine": 61,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.rose_agave",
@@ -2208,8 +2248,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 61,
-        "endLine": 61,
+        "line": 62,
+        "endLine": 62,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.kiln_vase",
@@ -2248,8 +2288,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 62,
-        "endLine": 62,
+        "line": 63,
+        "endLine": 63,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.celadon_vase",
@@ -2288,8 +2328,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 63,
-        "endLine": 63,
+        "line": 64,
+        "endLine": 64,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.cobalt_pitcher",
@@ -2328,8 +2368,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 64,
-        "endLine": 64,
+        "line": 65,
+        "endLine": 65,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.linen_rack",
@@ -2368,8 +2408,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 65,
-        "endLine": 65,
+        "line": 66,
+        "endLine": 66,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.moss_cabinet",
@@ -2408,8 +2448,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 66,
-        "endLine": 66,
+        "line": 67,
+        "endLine": 67,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.berry_credenza",
@@ -2448,8 +2488,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 67,
-        "endLine": 67,
+        "line": 68,
+        "endLine": 68,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.oculus",
@@ -2488,8 +2528,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 68,
-        "endLine": 68,
+        "line": 69,
+        "endLine": 69,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.pebble_stack",
@@ -2528,8 +2568,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 69,
-        "endLine": 69,
+        "line": 70,
+        "endLine": 70,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.arch_pair",
@@ -2568,8 +2608,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 70,
-        "endLine": 70,
+        "line": 71,
+        "endLine": 71,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.petite_maple_frame",
@@ -2608,8 +2648,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 71,
-        "endLine": 71,
+        "line": 72,
+        "endLine": 72,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.gallery_oak_frame",
@@ -2648,8 +2688,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 72,
-        "endLine": 72,
+        "line": 73,
+        "endLine": 73,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.salon_gilt_frame",
@@ -2688,8 +2728,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 73,
-        "endLine": 73,
+        "line": 74,
+        "endLine": 74,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-ballerina-capuccina",
@@ -2728,8 +2768,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 74,
-        "endLine": 74,
+        "line": 75,
+        "endLine": 75,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-bananito",
@@ -2768,8 +2808,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 75,
-        "endLine": 75,
+        "line": 76,
+        "endLine": 76,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-chill-guy",
@@ -2808,8 +2848,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 76,
-        "endLine": 76,
+        "line": 77,
+        "endLine": 77,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-niu-lai",
@@ -2848,8 +2888,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 77,
-        "endLine": 77,
+        "line": 78,
+        "endLine": 78,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-secret-capybara-toilet",
@@ -2888,8 +2928,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 78,
-        "endLine": 78,
+        "line": 79,
+        "endLine": 79,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-strawberlina",
@@ -2928,8 +2968,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 79,
-        "endLine": 79,
+        "line": 80,
+        "endLine": 80,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-tralalero-tralala",
@@ -2968,8 +3008,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/FurnitureAccessibility.kt",
-        "line": 80,
-        "endLine": 80,
+        "line": 81,
+        "endLine": 81,
         "symbol": "registerFurnitureAction"
       },
       "semanticId": "room.decor.art-tung-tung-tung",
@@ -3008,8 +3048,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/HomeStage.kt",
-        "line": 605,
-        "endLine": 610,
+        "line": 606,
+        "endLine": 611,
         "symbol": "registerDispensedPrize"
       },
       "semanticId": "machine.tray-object",
@@ -3043,79 +3083,13 @@
       }
     },
     {
-      "contractId": "entity:cf8dc9895ab58ef0",
-      "semanticAnchor": "cf8dc9895ab58ef0",
-      "kind": "entity",
-      "source": {
-        "file": "app/src/main/java/com/jenn/blindboxworld/content/HomeStage.kt",
-        "line": 1730,
-        "endLine": 1730,
-        "symbol": "openingSequence"
-      },
-      "semanticId": "room.shop",
-      "label": "Corner shop",
-      "runtimeSelector": {
-        "semanticId": "room.shop"
-      },
-      "stateSources": [
-        "value"
-      ],
-      "actions": [
-        {
-          "key": "click",
-          "parameters": []
-        }
-      ],
-      "binding": {
-        "kind": "spatial",
-        "ownerExpression": "shopHit",
-        "sdkComponentDeclaration": true,
-        "sdkActionRegistration": true,
-        "actionHandlers": [
-          {
-            "key": "click",
-            "body": "{ visitShop() }",
-            "symbols": [
-              "visitShop"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "contractId": "entity:ce5f940ed62a14ab",
-      "semanticAnchor": "ce5f940ed62a14ab",
-      "kind": "entity",
-      "source": {
-        "file": "app/src/main/java/com/jenn/blindboxworld/content/HomeStage.kt",
-        "line": 1757,
-        "endLine": 1757,
-        "symbol": "openingSequence"
-      },
-      "semanticId": "room.controls",
-      "label": "Room controls",
-      "runtimeSelector": {
-        "semanticId": "room.controls"
-      },
-      "stateSources": [
-        "value"
-      ],
-      "actions": [],
-      "binding": {
-        "kind": "spatial",
-        "ownerExpression": "it",
-        "sdkComponentDeclaration": true,
-        "sdkActionRegistration": true
-      }
-    },
-    {
       "contractId": "entity:73c2ccc5a797e0ff",
       "semanticAnchor": "73c2ccc5a797e0ff",
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/LoftEntry.kt",
-        "line": 236,
-        "endLine": 238,
+        "line": 255,
+        "endLine": 257,
         "symbol": "DoorLanding"
       },
       "semanticId": "landing.front-door",
@@ -3154,8 +3128,8 @@
       "kind": "entity",
       "source": {
         "file": "app/src/main/java/com/jenn/blindboxworld/content/LoftEntry.kt",
-        "line": 247,
-        "endLine": 247,
+        "line": 271,
+        "endLine": 271,
         "symbol": "DoorLanding"
       },
       "semanticId": "landing.entry-controls",

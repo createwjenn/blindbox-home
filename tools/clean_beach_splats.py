@@ -78,6 +78,27 @@ def bake_beach(columns, points, fraction, budget=990_000):
     extra = columns[0][len(points):].reshape(-1, 3, 3).astype(np.int32)
     packed = extra[:, :, 0] | (extra[:, :, 1] << 8) | (extra[:, :, 2] << 16)
     points = np.vstack([points, ((packed ^ 0x800000) - 0x800000) / (1 << fraction)]).astype('f4')
+    from world_prop_sites import glass_feet, keep_beach_samples
+    counter = np.zeros(len(points), dtype=bool)
+    for (x, y, z), _ in glass_feet():
+        counter |= (((points[:, 0]-x)**2 + (points[:, 2]+z)**2 < .50**2) &
+                    (np.abs(points[:, 1]+y) < .32))
+    def merge(mask, limit, pitch):
+        return merge_surface_splats([field[mask] for field in columns], points[mask],
+                                    fraction, limit, pitch)
+    detail, local = merge(counter, min(int(budget*.17), int(counter.sum())), .008)
+    surround, distant = merge(~counter, budget-len(local), .041)
+    centers = np.concatenate((local, distant))
+    from bananito_huts import keep_hut_surrounds
+    world_centers = centers * [1, -1, -1]
+    keep = keep_beach_samples(world_centers) & keep_hut_surrounds(world_centers)
+    print(f"Serving counters: {counter.sum():,} source samples, {len(local):,} rendered. "
+          f"Beach total after clearing captured glass: {keep.sum():,}.")
+    return [np.concatenate((a,b))[keep] for a,b in zip(detail,surround)]
+
+
+def merge_surface_splats(columns, points, fraction, budget, pitch):
+    """Merge by spatial cell and tone while retaining the local surface orientation and coverage."""
     shell = np.floor(np.log2(np.maximum(1, np.linalg.norm(points, axis=1) / 2))).astype('i8')
     local = points / (2.0 ** shell[:, None])
     tone = np.clip(((columns[2].mean(axis=1) - 127.5) * (.28209479 / .15) + 127.5) // 52, 0, 4).astype('i8')
@@ -89,7 +110,6 @@ def bake_beach(columns, points, fraction, budget=990_000):
         return (spatial * (shell.max() + 1) + shell) * 5 + tone
 
     # Keep separate depth bands and contrasting colors at the same position.
-    pitch = .041
     while True:
         keys = cell_keys(pitch)
         _, group, counts = np.unique(keys, return_inverse=True, return_counts=True)
@@ -130,5 +150,4 @@ def bake_beach(columns, points, fraction, budget=990_000):
     singles = counts == 1
     for out, original in zip(merged, columns):
         out[singles] = original[representative[singles]]
-    print(f"Single beach draw: {count:,} Gaussians from {len(points):,} samples.")
-    return merged
+    return merged, center

@@ -25,6 +25,10 @@ internal data class LoftView(val x: Float, val y: Float, val z: Float, val headi
 internal val doorwayView = LoftView(-1.88f, 1.55f, 3.83f, -15f)
 internal val plinthView = LoftView(0f, 1.35f, -.06f, 0f)
 
+/** Return to the same patch of floor by the shop, looking into the living room. */
+internal fun viewReturningFromShop(x: Float, z: Float): LoftView =
+    LoftView(x, doorwayView.y, z, Math.toDegrees(atan2(x, z).toDouble()).toFloat())
+
 /** The 6.2 Stage converter returns metres relative to the SpatialView's origin.
  * Apply the entity transform separately so locomotion and head-locked controls use their own space. */
 internal fun SpatialViewContent.localHitPosition(viewPixels: Vector3, target: Entity): Vector3? {
@@ -138,6 +142,32 @@ private fun moveViewer(root: Entity, from: Vector3, to: Vector3) {
 private fun viewRotation(yaw: Float, headYaw: Float, pitch: Float): Quat =
     EulerAngles(0f, headYaw, 0f).toQuat() * EulerAngles(pitch, 0f, 0f).toQuat() *
         EulerAngles(0f, yaw - headYaw, 0f).toQuat()
+
+internal data class WorldCamera(val rotation: Quat, val position: Vector3)
+
+internal data class WorldViewAnchor(val position: Vector3, val heading: Float) {
+    fun rotation(orbitYaw: Float) = viewRotation(heading + orbitYaw, heading, WORLD_FOLLOW_PITCH)
+
+    // The focus always maps to the same physical point. Guardrails constrain the walker.
+    fun follow(orbitYaw: Float, focus: Vector3): WorldCamera {
+        val turn = rotation(orbitYaw)
+        return WorldCamera(turn, position - turn.rotateVector(focus))
+    }
+}
+
+internal fun worldViewAnchor(eye: Vector3, headInRoot: Quat): WorldViewAnchor {
+    val heading = headInRoot.horizontalHeading()
+    val (dx, dz) = rotY(0f, -FOLLOW_DISTANCE, heading)
+    return WorldViewAnchor(eye + Vector3(dx, 0f, dz), heading)
+}
+
+/** Local attachment pose on a turning, uniformly scaled character rig. */
+internal data class CharacterCardPose(val position: Vector3, val rotation: Quat)
+
+internal fun characterCardPose(rigRotation: Quat, rigScale: Float, height: Float, cameraFacing: Quat): CharacterCardPose {
+    val inverseRig = rigRotation.conjugate()
+    return CharacterCardPose(inverseRig.rotateVector(Vector3(0f, height / rigScale, 0f)), inverseRig * cameraFacing)
+}
 
 private const val WALK_SPEED = 1.9f
 private const val TURN_SPEED = 80f
@@ -463,51 +493,102 @@ internal suspend fun navigateInterior(
     }
 }
 
+internal const val WORLD_FOLLOW_PITCH = 45f
+internal const val WORLD_FOCUS_HEIGHT = ACTOR_HEIGHT * .65f
+
+/** Timed easing reaches each villa detent even if the headset drops a frame. */
+internal class VillaCameraPan(initial: Float) {
+    var shown = initial.mod(360f)
+        private set
+    private var target = shown
+    private var start = shown
+    private var arc = 0f
+    private var elapsed = 0f
+    private var duration = 0f
+
+    fun advance(request: Float, seconds: Float): Float {
+        val next = request.mod(360f)
+        if (next != target) {
+            start = shown
+            target = next
+            arc = (target - start + 180f).mod(360f) - 180f
+            duration = (.34f * abs(arc) / 45f).coerceIn(.12f,.85f)
+            elapsed = 0f
+        }
+        elapsed += seconds
+        if (elapsed >= duration) shown = target
+        else {
+            val t = elapsed/duration
+            shown = (start + arc*t*t*(3f-2f*t)).mod(360f)
+        }
+        return shown
+    }
+}
+
 /** Orbit a ground-relative focus. Head tracking stays independent of the virtual camera. */
 internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain,
-                                      pose: () -> HMDPose?, input: CourtyardInput, guardBeachEdge: Boolean, walker: () -> WorldWalker?) {
+                                      pose: () -> HMDPose?, input: CourtyardInput, figure: String,
+                                      walker: () -> WorldWalker?, round: () -> Int, onFramed: () -> Unit, updateCard: (Quat) -> Unit) {
     val transform = garden.components[TransformComponent::class.java] ?: return
-    val pitch = EulerAngles(if (guardBeachEdge) 38f else 45f, 0f, 0f).toQuat()
-    var focusInRoot: Vector3? = null
+    var opening: WorldViewAnchor? = null
     var shownYaw = input.orbitYaw
+    var villaPan = if (figure == "tung-tung-tung") VillaCameraPan(shownYaw) else null
+    var currentRound = round()
+    var followGround: Float? = null
+    var framed = false
     var previous = withFrameNanos { it }
     ViewZoom.clear()
     try {
         while (true) {
             val now = withFrameNanos { it }
-            val dt = ((now - previous) * 1e-9f).coerceIn(0f, .05f)
+            val frameSeconds = ((now - previous) * 1e-9f).coerceAtLeast(0f)
+            val dt = frameSeconds.coerceAtMost(.05f)
             previous = now
             val head = pose() ?: continue
-            val anchor = focusInRoot ?: run {
-                val (dx, dz) = rotY(0f, -3.2f, head.headingDegrees())
-                root.convertPositionFrom(head.position + Vector3(dx, 0f, dz), null).also { focusInRoot = it }
+            val eyeInRoot = root.convertPositionFrom(head.position, null)
+            val anchor = opening ?: worldViewAnchor(eyeInRoot, root.convertRotationFrom(head.rotation, null))
+                .also { opening = it }
+            val checkView = WorldVerification.view
+            if (checkView != null && WorldVerification.active) {
+                val view = EulerAngles(0f,checkView.yaw,0f).toQuat() * EulerAngles(checkView.pitch,0f,0f).toQuat()
+                val orientation = root.convertRotationFrom(head.rotation,null) * view.conjugate()
+                updateCard(view)
+                transform.setQuaternion(orientation)
+                transform.setPosition(eyeInRoot-orientation.rotateVector(terrain.origin+checkView.eye*WORLD_SCALE))
+                continue
             }
             val at = actor.pos()
             val currentWalker = walker()
-            val ground = currentWalker?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: at.y
-            val focus = WorldVerification.focus ?: Vector3(at.x, ground + ACTOR_HEIGHT * .45f, at.z)
+            val ground = currentWalker?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: terrain.actorStart.y
+            val roundId = round()
+            if (currentRound != roundId) {
+                currentRound = roundId
+                shownYaw = input.orbitYaw
+                if (villaPan != null) villaPan = VillaCameraPan(shownYaw)
+                followGround = null
+            }
+            // Follow the terrain, independent of the animated rig, jumps and individual stair risers.
+            val prior = followGround ?: ground
+            val height = if (abs(ground-prior) < .001f) ground
+                else prior + ((ground-prior) * (1f-kotlin.math.exp(-9f*dt))).coerceIn(-3f*dt,3f*dt)
+            followGround = height
+            val inspection = WorldVerification.focus
+            val focus = inspection ?: Vector3(at.x, height + WORLD_FOCUS_HEIGHT, at.z)
             // World yaw comes first, so the orbit always lies in the ground plane.
             val remaining = (input.orbitYaw - shownYaw + 180f).mod(360f) - 180f
-            input.cameraOrbitMoving = abs(remaining) > .25f
             val step = remaining * (1f - kotlin.math.exp(-14f * dt))
-            shownYaw = (shownYaw + step.coerceIn(-150f * dt, 150f * dt)).mod(360f)
-            val rotation = pitch * EulerAngles(0f, shownYaw, 0f).toQuat()
-            // Compute both parts from this frame's pose, independent of scene transform readback.
-            transform.setQuaternion(rotation)
-            val originalPosition = anchor - rotation.rotateVector(focus)
-            val position = if (guardBeachEdge) {
-                val eyeInRoot = root.convertPositionFrom(head.position, null)
-                val desiredEye = focus + rotation.conjugate().rotateVector(eyeInRoot - anchor)
-                // Interior obstacles on the walking map (stools and counters) do not
-                // constrain the elevated camera. Keep the original shot on the deck.
-                if (terrain.hitCell((desiredEye - terrain.origin) / WORLD_SCALE) != null) originalPosition
-                else {
-                    val feet = Vector3(focus.x, if (WorldVerification.focus == null) ground else focus.y, focus.z)
-                    val safeEye = terrain.cameraEye(desiredEye, feet, currentWalker?.cellIndex)
-                    eyeInRoot - rotation.rotateVector(safeEye)
-                }
-            } else originalPosition
-            transform.setPosition(position)
+            shownYaw = villaPan?.advance(input.orbitYaw,frameSeconds) ?: if (abs(remaining) < .10f) input.orbitYaw
+                else (shownYaw + step.coerceIn(-150f * dt, 150f * dt)).mod(360f)
+            input.cameraOrbitMoving = abs((input.orbitYaw-shownYaw+180f).mod(360f)-180f) > .25f
+            val camera = anchor.follow(shownYaw, focus)
+            // Face the virtual orbit camera. Physical head turns only change the player’s view.
+            transform.setQuaternion(camera.rotation)
+            transform.setPosition(camera.position)
+            updateCard(camera.rotation.conjugate() * EulerAngles(0f, anchor.heading, 0f).toQuat())
+            if (!framed) {
+                framed = true
+                onFramed()
+            }
         }
     } finally { input.cameraOrbitMoving = false; ViewZoom.clear() }
 }

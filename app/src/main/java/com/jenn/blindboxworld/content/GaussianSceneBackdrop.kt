@@ -45,6 +45,7 @@ internal fun GaussianSceneBackdrop(background: Entity?, head: Entity?, visible: 
             val capture = layer.components.get(SceneCaptureComponent::class.java)
             val bound = capture != null && capture.setColorRenderTarget(target)
             if (!bound) {
+                if (world == "strawberlina" || world == "secret-capybara-toilet") return@LaunchedEffect
                 val photo = Entity.loadSuspend("asset://atmosphere/modal/${world ?: "room"}.glb")
                 fallback = photo
                 if (world != null && sky != null && sky.valid) {

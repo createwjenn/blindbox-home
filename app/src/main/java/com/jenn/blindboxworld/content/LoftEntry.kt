@@ -3,11 +3,11 @@ package com.jenn.blindboxworld.content
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +36,6 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -51,11 +51,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
+internal fun exitBlindboxGame(context: android.content.Context) {
+    val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+        .filterIsInstance<android.app.Activity>().firstOrNull()
+    if (activity != null) activity.finishAndRemoveTask()
+    else context.getSystemService(android.app.ActivityManager::class.java).appTasks
+        .forEach { it.finishAndRemoveTask() }
+}
+
 @Composable
 fun BlindboxExperience() {
     var entered by remember { mutableStateOf(false) }
     val entry = remember { EntryLoad() }
-    val discovery = remember { RoomDiscovery() }
+    var discovery by remember { mutableStateOf(RoomDiscovery()) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tracking = remember { runCatching { HMDTrackingProvider() }.getOrNull() }
     LaunchedEffect(tracking) {
@@ -69,7 +78,10 @@ fun BlindboxExperience() {
     if (entered) HomeStage(tracking, entry, discovery) {
         entry.clear()
         entered = false
-    } else DoorLanding(tracking, entry) {
+    } else DoorLanding(tracking, entry, reset = {
+        resetPlayerProgress(context.getSharedPreferences("blindbox", android.content.Context.MODE_PRIVATE))
+        discovery = RoomDiscovery()
+    }) {
         scope.launch {
             entry.begin()
             delay(220) // Present the black loader before replacing the landing's spatial scene.
@@ -82,7 +94,7 @@ fun BlindboxExperience() {
 }
 
 @Composable
-private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter: () -> Unit) {
+private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, reset: () -> Unit, enter: () -> Unit) {
     val scope = rememberCoroutineScope()
     var transitionAnchor by remember { mutableStateOf<Entity?>(null) }
     var transitionPanel by remember { mutableStateOf<Entity?>(null) }
@@ -97,14 +109,16 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
             }
         }
     }
-    LaunchedEffect(entry.active,transitionPanel) { transitionPanel?.enabled=entry.active }
     var entranceFrame by remember { mutableStateOf<Entity?>(null) }
     var entranceDoor by remember { mutableStateOf<Entity?>(null) }
     var entranceCenter by remember { mutableStateOf<Vector3?>(null) }
     var recoverDoor by remember { mutableStateOf<Entity?>(null) }
     var exitButton by remember { mutableStateOf<Entity?>(null) }
-    var doorButton by remember { mutableStateOf<Entity?>(null) }
     var landingRoot by remember { mutableStateOf<Entity?>(null) }
+    LaunchedEffect(entry.active, landingRoot, transitionPanel) {
+        landingRoot?.enabled = !entry.active
+        transitionPanel?.enabled = entry.active
+    }
     fun recenterDoor(useViewDirection: Boolean = true) {
         val root = landingRoot ?: return
         val frame = entranceFrame ?: return
@@ -162,15 +176,22 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
     val context = LocalContext.current
     val doorwayScale = .60f
     val buttonWidth = 240.dp
-    val buttonScale = .72f / LocalPhysicalLengthConverter.current.dpToLength(buttonWidth, LengthUnit.Meters)
+    val buttonWidthMeters = .72f
+    val buttonScale = buttonWidthMeters / LocalPhysicalLengthConverter.current.dpToLength(buttonWidth, LengthUnit.Meters)
+    var actionsAspect by remember { mutableFloatStateOf(136f / 240f) }
+    // Anchor the top edge below the sill, even when the confirmation adds another row.
+    val actionsCenterY = -.025f - (.08f + buttonWidthMeters * actionsAspect / 2) / doorwayScale
+    LaunchedEffect(exitButton, actionsCenterY) {
+        exitButton?.takeIf { it.valid }?.place(0f, actionsCenterY, .15f, buttonScale / doorwayScale)
+    }
     LaunchedEffect(landingRoot) {
         val root = landingRoot ?: return@LaunchedEffect
         animateEntryCirrus(root, context)
     }
+    var confirmingReset by remember { mutableStateOf(false) }
     fun enterDoor(): Boolean {
-        if (!ready || disposed) return false
+        if (!ready || disposed || confirmingReset) return false
         ready = false
-        doorButton?.enabled = false
         exitButton?.enabled = false
         scope.launch {
             delay(120)
@@ -179,33 +200,38 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
         return true
     }
     val tapDoor = Modifier.pointerInput(Unit) {
-        detectSpatialTapGesture(context, targetedToEntity = TargetEntity.any { it.tagged("entryDoor") != null }) {
+        detectSpatialTapGesture(context, targetedToEntity = TargetEntity.any { it.tagged("entryDoor") != null && it.tagged("landingActions") == null }) {
             enterDoor()
         }
     }
     SpatialView(modifier = tapDoor, attachments = {
         AttachmentPanel("entryLoading") { EntranceLoading(entry) }
         AttachmentPanel("exitApp") {
-            Button(onClick = {
-                val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
-                    .filterIsInstance<android.app.Activity>().firstOrNull()
-                if (activity != null) activity.finishAndRemoveTask()
-                else context.getSystemService(android.app.ActivityManager::class.java).appTasks
-                    .forEach { it.finishAndRemoveTask() }
-            }, modifier = Modifier.width(buttonWidth).heightIn(min = 64.dp).semantics { contentDescription = "Exit app, exit to PICO Home" }) {
-                Text("Exit app")
+            val button = Modifier.width(buttonWidth).heightIn(min = 64.dp)
+            Column(modifier = Modifier.width(buttonWidth).onSizeChanged { size ->
+                if (size.width > 0) actionsAspect = size.height.toFloat() / size.width
+            }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (confirmingReset) {
+                    Text("Erase your collection and room?", color = Color.White,
+                        modifier = Modifier.background(Color(0xEE211D1A), RoundedCornerShape(12.dp)).padding(10.dp))
+                    Button(onClick = {
+                        if (ready && !disposed && confirmingReset) {
+                            reset()
+                            confirmingReset = false
+                            enterDoor()
+                        }
+                    }, modifier = button) { Text("Reset and start over") }
+                    Button(onClick = { confirmingReset = false }, modifier = button) { Text("Cancel") }
+                } else {
+                    Button(onClick = { if (ready && !disposed) confirmingReset = true }, modifier = button) { Text("Reset") }
+                    Button(onClick = { exitBlindboxGame(context) }, modifier = button.semantics {
+                        contentDescription = "Exit app, exit to PICO Home"
+                    }) { Text("Exit app") }
+                }
             }
         }
         AttachmentPanel("recoverDoor") {
             Button(onClick = { recenterDoor() }) { Text("Bring door here") }
-        }
-        AttachmentPanel("doorButton") {
-            Box(Modifier.width(176.dp)) {
-                Button(onClick = { enterDoor() }, enabled = ready,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).spatialHoverEffect()) {
-                    Text("Enter room")
-                }
-            }
         }
     }, initial = { content, panels ->
         if (disposed || landingRoot != null) return@SpatialView
@@ -256,19 +282,10 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, enter:
                     onClick("Enter room") { enterDoor() }
                 }
                 panels.entity("exitApp")?.let { button ->
+                    button.setName("landingActions")
                     door.addChild(button)
-                    button.place(0f, -.25f, .32f, buttonScale / doorwayScale)
+                    button.place(0f, actionsCenterY, .15f, buttonScale / doorwayScale)
                     exitButton = button
-                }
-                panels.entity("doorButton")?.let { button ->
-                    doorButton = button
-                    // Keep the native gaze/pinch hit plane clearly in front of the door collider.
-                    button.place(0f, 1.62f, .32f, buttonScale / doorwayScale)
-                    door.addChild(button)
-                    button.components.set(AccessibilityComponent("Entry controls", "").apply {
-                        isAccessibilityElement = true
-                    })
-                    content.setAccessibilityActions(button, "landing.entry-controls") { }
                 }
                 val lamp = Entity().apply {
                     components.set(TransformComponent())

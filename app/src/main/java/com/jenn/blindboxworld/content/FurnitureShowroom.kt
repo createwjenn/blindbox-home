@@ -58,7 +58,7 @@ internal fun showroomDisplays(items: List<Furnishing>): List<ShopDisplay> {
 
 @Composable
 internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPointer, furnishing: RoomFurnishing, balance: Int,
-                                onLeave: () -> Unit, onChoose: (String) -> Boolean) {
+                                onLeave: () -> Unit, onChoose: (String, Boolean) -> Boolean) {
     var shopContent by remember { mutableStateOf<com.pico.spatial.core.container.SpatialViewContent?>(null) }
     var rootYaw by remember { mutableFloatStateOf(0f) }
     val context=LocalContext.current
@@ -89,12 +89,12 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
         for (i in 0..12) { if (!mask.valid) return; mask.setOpacity(if(out) i/12f else 1-i/12f);delay(20) }
         if(!out && mask.valid) mask.enabled=false
     }
-    fun leave(id: String? = null) {
+    fun leave(id: String? = null, purchase: Boolean = false) {
         if(busy && failure==null) return
         busy=true
         scope.launch {
             fade(true)
-            if(id==null || currentChoose(id)) currentLeave()
+            if(id==null || currentChoose(id, purchase)) currentLeave()
             else { busy=false;fade(false) }
         }
     }
@@ -219,8 +219,9 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 previous=frame
                 val head=hmd?.latestData?.hmdPose
                 val free=!busy && !catalogue && head!=null
-                val side=latch.sample(if(free && head!=null) pointer.pointingSide(head) else 0,frame/1_000_000)
-                pointer.turnCue=side
+                val direction = if (free && head != null) pointer.pointingSide(head) else 0
+                pointer.turnCue = direction
+                val side = latch.sample(direction, frame/1_000_000)
                 if(side!=0 && head!=null) {
                     val step=side*POINT_TURN_RATE*dt
                     val eye=r.convertPositionFrom(head.position,null)
@@ -313,15 +314,22 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 RoomLibrary(furnishing, balance, emptySet(), null, onClose = { catalogue = false },
                     onBuy = { select(it) })
             } else selected?.let { id -> furnishing.pieces[id]?.let { item ->
-                val owned = furnishing.own(id)
+                val copies = furnishing.ownedCopies(item)
+                val stored = copies.firstOrNull { it.id !in furnishing.placedIds }
+                val price = furnishing.buyPrice(item)
+                val forSale = item.category != "art" || id in furnishing.sold
                 ActionCard(280) {
-                    if (!owned) ShopCoinTitle(furnishing.buyPrice(item))
                     Text(item.title, color = Cream, fontSize = 22.sp)
-                    if (owned) CardAction("Place at home", primary = true) { leave(id) }
-                    else {
-                        CardAction("Purchase", primary = true, enabled = balance >= furnishing.buyPrice(item)) { leave(id) }
-                        if (balance < furnishing.buyPrice(item)) Text("You need ${furnishing.buyPrice(item) - balance} more " +
-                            if (furnishing.buyPrice(item) - balance == 1) "coin" else "coins", color = Cream)
+                    if (forSale) {
+                        ShopCoinTitle(price)
+                        CardAction(if (copies.isEmpty()) "Purchase" else "Buy another", primary = true,
+                            enabled = balance >= price) { leave(id, purchase = true) }
+                        if (balance < price) Text("You need ${price - balance} more " +
+                            if (price - balance == 1) "coin" else "coins", color = Cream)
+                    }
+                    if (stored != null) CardAction("Place owned copy") { leave(stored.id) }
+                    else copies.firstOrNull()?.let { copy ->
+                        CardAction("Move owned item") { leave(copy.id) }
                     }
                     CardAction("Step back") { stepBack() }
                     CardAction("Keep browsing") { selected = null }

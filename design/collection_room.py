@@ -290,7 +290,7 @@ for x in [1.12,2.14,3.16]:cushion(x,1.69,1.016)
 block('Floating sofa base',(2.14,1.71,.13),(2.86,.79,.14),walnut,.045)
 for x,y,angle,m in [(1.24,1.79,-13,pillow),(1.56,1.70,14,rust),(3.30,1.84,-14,pillow)]:
     o=block('Loose throw cushion',(x,y,.625),(.39,.14,.36),m,.065);o.rotation_euler=(math.radians(-20),math.radians(angle),.04)
-block('Lounge carpet',(2.06,.67,.015),(3.96,2.76,.03),wool,.014)
+block('Lounge carpet',(1.80,.67,.015),(4.48,2.76,.03),wool,.014)
 # Transparent coffee table, green laminated edges and a pair of crossed walnut trestles.
 tableglass=material('Float glass','ABCFCA',.10,.08)
 shader=tableglass.node_tree.nodes.get('Principled BSDF');shader.inputs['Alpha'].default_value=.17
@@ -477,7 +477,19 @@ atlas=bpy.data.images.new('Loft daylight and lamplight',width=2048,height=2048,a
 for m in shell.data.materials:
     target=m.node_tree.nodes.new('ShaderNodeTexImage');target.image=atlas
     m.node_tree.nodes.active=target
-bpy.ops.object.bake(type='DIFFUSE',pass_filter={'COLOR','DIRECT','INDIRECT'},margin=6,uv_layer='Baked lighting')
+# These furnishings can be moved off the wall during play. Bake the exposed plaster
+# behind both the artwork and its mounting hardware, then include them in the export.
+wall_art_names = {'Poster frame', 'Mat board', 'Poster: Unboxing', 'Poster: Slop', 'Print: Capybara',
+                  'Wall calendar', 'Calendar hook', 'Mirror frame', 'Convex mirror',
+                  'Painting shadow frame', 'Painted canvas'}
+wall_art = [o for o in scene.objects if o.type == 'MESH' and o.name.split('.')[0] in wall_art_names]
+for o in wall_art:
+    o.hide_render = True
+try:
+    bpy.ops.object.bake(type='DIFFUSE',pass_filter={'COLOR','DIRECT','INDIRECT'},margin=6,uv_layer='Baked lighting')
+finally:
+    for o in wall_art:
+        o.hide_render = False
 # Denoise the linear radiance before encoding the atlas. VR magnifies individual texels.
 import ctypes
 from ctypes import c_void_p, c_char_p, c_int, c_size_t, c_bool

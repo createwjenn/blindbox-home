@@ -53,7 +53,7 @@ def facade_texture(index):
             d.rectangle((x+2,y+2,x+13,y+13),fill=c)
     return im
 
-from skyline_textures import water_image
+from skyline_textures import coast_geometry, water_geometry, water_image
 
 def build_skyline():
     rng=random.Random(91)
@@ -62,7 +62,8 @@ def build_skyline():
     road=material('SF roadway','485661',.4);lamps=material('SF bridge lights','FFE4A3',1)
     land=material('SF island','526E69',.6);shore=material('SF shoreline','798A84');crown=material('SF crown','BACBD0',.8)
     water=textured('SF bay water',water_image(),.85)
-    mesh('San Francisco Bay',[(-85,-65,-12),(85,-65,-12),(85,85,-12),(-85,85,-12)],[(0,1,2,3)],water,[[(0,0),(4,0),(4,4),(0,4)]])
+    positions, uv, triangles = water_geometry()
+    mesh('San Francisco Bay',positions.tolist(),triangles.tolist(),water,uv[triangles].tolist())
     # Large inward-facing sky enclosure: no system-home gaps when looking through either window.
     gradient=np.zeros((512,16,3),np.uint8)
     for i in range(512):gradient[i,:,:]=np.array((81,138,199))*(1-i/511)+np.array((225,235,233))*i/511
@@ -72,9 +73,13 @@ def build_skyline():
         mesh('Horizon sky',[(96*math.cos(a),96*math.sin(a),-20),(96*math.cos(b),96*math.sin(b),-20),(96*math.cos(b),96*math.sin(b),65),(96*math.cos(a),96*math.sin(a),65)],[(0,1,2,3)],sky,[[(i/32,0),((i+1)/32,0),((i+1)/32,1),(i/32,1)]])
     mesh('Sky cap',[(-100,-100,64),(100,-100,64),(100,100,64),(-100,100,64)],[(3,2,1,0)],sky,[[(0,1),(1,1),(1,1),(0,1)]])
     # Distant Oakland / East Bay ridge and Yerba Buena Island beyond the western bridge spans.
-    for x,y,sx,sy,h in [(-46,64,12,7,3.2),(30,66,23,11,4.8),(-16,73,27,8,4)]:
-        verts=[(x,y,-12+h)]+[(x+sx*math.cos(t*math.tau/24),y+sy*math.sin(t*math.tau/24),-12) for t in range(24)]
-        mesh('East Bay hills',verts,[(0,i+1,(i+1)%24+1) for i in range(24)],land)
+    positions, colors, triangles = coast_geometry()
+    hills=mesh('East Bay ridgeline',positions.tolist(),triangles.tolist(),land)
+    tint=hills.data.color_attributes.new(name='Coastal vegetation',type='FLOAT_COLOR',domain='POINT')
+    tint.data.foreach_set('color',np.column_stack((colors,np.ones(len(colors)))).astype('f4').ravel())
+    vertex=land.node_tree.nodes.new('ShaderNodeVertexColor')
+    vertex.layer_name=tint.name
+    land.node_tree.links.new(vertex.outputs['Color'],land.node_tree.nodes['Principled BSDF'].inputs['Base Color'])
     # Solid city ground and street grid: downtown sits on land, with the bay beyond the waterfront.
     asphalt=material('SF city streets','66727A',.5)
     pavement=material('SF city blocks','93928A',.55)

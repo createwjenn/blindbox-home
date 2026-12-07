@@ -1,6 +1,7 @@
 package com.jenn.blindboxworld.content
 
 import com.google.gson.JsonParser
+import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import java.io.File
 import kotlin.math.abs
@@ -9,19 +10,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorldCourseTest {
-    private fun terrain(figure: String): WorldTerrain {
+    @Test fun cardStaysAboveTheCharacterThroughTravelTurnsAndSwimming() {
+        val offset = Vector3(0f, 1.34f, 0f)
+        for (orbit in listOf(0f, 95f, 180f)) {
+            val camera = EulerAngles(-42f, orbit, 0f).toQuat()
+            for (yaw in listOf(0f, -95f, 180f)) {
+                val rig = EulerAngles(11f, yaw, 3f).toQuat()
+                val scale = .87f
+                val card = characterCardPose(rig, scale, offset.y, camera)
+                for (feet in listOf(Vector3(0f, 0f, 0f), Vector3(2f, .7f, -3f))) {
+                    val center = feet + rig.rotateVector(card.position * scale)
+                    assertTrue((center - (feet + offset)).length() < .001f)
+                }
+                for (axis in listOf(Vector3(0f, 1f, 0f), Vector3(0f, 0f, 1f))) {
+                    assertTrue(((rig * card.rotation).rotateVector(axis) - camera.rotateVector(axis)).length() < .001f)
+                }
+            }
+        }
+    }
+
+    private fun capturedTerrain(figure: String): WorldTerrain {
         val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first { it.isDirectory }
-        val graph = JsonParser.parseReader(File(assets, "worlds/$figure/navigation.json").reader()).asJsonObject
+        val graph = JsonParser.parseReader(File(assets, WorldTerrain.navigationAsset(figure)).reader()).asJsonObject
         val nodes = graph.getAsJsonArray("nodes").map { value ->
             val row = value.asJsonArray
             WorldCell(row[0].asInt, row[1].asInt, row[2].asFloat,
                 if (row[3].isJsonNull) Float.NaN else row[3].asFloat, IntArray(4) { row[4 + it].asInt })
         }
+        val footing = WorldTerrain.footingAsset(figure)?.let { path ->
+            File(assets, path).inputStream().buffered().use { DecalGround(java.io.DataInputStream(it)) }
+        }
         return WorldTerrain(graph["cell"].asFloat, nodes, graph["pickups"].asJsonArray.map { it.asInt },
-            graph["runSpeed"].asFloat, graph["spawnIndex"]?.asInt ?: 0)
+            graph["runSpeed"].asFloat, graph["spawnIndex"]?.asInt ?: 0, footGround = footing,
+            pondLevel = WorldTerrain.gardenWaterLevel(figure, nodes))
     }
 
-    private fun route(terrain: WorldTerrain, from: Int, targets: Set<Int>): List<Int> {
+    private fun terrain(figure: String) = capturedTerrain(figure).playableInterior(figure)
+
+    private fun route(terrain: WorldTerrain, from: Int, targets: Set<Int>,
+                      accessible: (Int) -> Boolean = { true }): List<Int> {
         val previous = IntArray(terrain.cells.size) { -1 }
         val queue = ArrayDeque<Int>()
         queue.add(from)
@@ -34,12 +61,273 @@ class WorldCourseTest {
                 while (i != from) { result.add(i); i = previous[i] }
                 return result.asReversed()
             }
-            for (link in terrain.cells[next].links) if (link >= 0 && previous[link] == -1) {
+            for (link in terrain.cells[next].links) if (link >= 0 && previous[link] == -1 && accessible(link)) {
                 previous[link] = next
                 queue.add(link)
             }
         }
         error("No route to a remaining target")
+    }
+
+    @Test fun tralaleroUsesTheStandardElevatedViewOnTheShelfAndInTheChannel() {
+        val t = terrain("tralalero-tralala")
+        val eye = Vector3(0f,1.6f,0f)
+        val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
+        val yaw = 180f - t.entryFacing(infoOf("tralalero-tralala"))
+        val channel = t.cells.indexOfFirst { it.ix == -7 && it.iz == 5 }
+        assertTrue(channel >= 0)
+        for (i in listOf(t.spawnIndex, channel)) {
+            val c = t.cells[i]
+            val wet = c.water.isFinite()
+            val y = if (wet) maxOf(c.ground, c.water-.197f) else c.ground
+            val feet = t.origin + Vector3((c.ix+.5f)*t.cell, y, (c.iz+.5f)*t.cell)*WORLD_SCALE
+            val height = WORLD_FOCUS_HEIGHT
+            val focus = feet + Vector3(0f, height, 0f)
+            val pitch = WORLD_FOLLOW_PITCH
+            assertEquals(45f, pitch, .001f)
+            val camera = anchor.follow(yaw, focus)
+            val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
+            assertTrue("Arch must be ahead at cell ${c.ix},${c.iz}: $forward",
+                forward.x < 0f && forward.z > 0f)
+            assertEquals("Follow angle at cell ${c.ix},${c.iz}", -.7071f, forward.y, .025f)
+        }
+    }
+
+    @Test fun templeFishHaveRoomBetweenThem() {
+        val fish = terrain("tralalero-tralala").pickupPositions
+        assertEquals(30, fish.size)
+        for (i in fish.indices) for (j in 0 until i) {
+            val delta = fish[i] - fish[j]
+            assertTrue("Fish $i and $j too close", hypot(delta.x, delta.z) >= .72f)
+        }
+    }
+
+    @Test fun strawberlinaWalksAtLowSpeedAndRunsAtMostAtHerAuthoredTempo() {
+        val walker = WorldWalker(terrain("strawberlina"), null)
+        assertEquals("Walk", strawberlinaGait.clip(walker.pace(.38f), "Idle"))
+        assertEquals("Run", strawberlinaGait.clip(walker.pace(TAP_TRAVEL_STRENGTH), "Walk"))
+        assertEquals("Run", strawberlinaGait.clip(.54f,"Run"))
+        assertEquals("Walk", strawberlinaGait.clip(.54f,"Walk"))
+        assertTrue(strawberryGroundRate(walker.pace(TAP_TRAVEL_STRENGTH),"Run") in .65f..1f)
+        assertEquals(1f, strawberryGroundRate(walker.pace(1f),"Run"), .001f)
+    }
+
+    @Test fun cappuccinaUsesHerWalkAndRunClipsAtTheirAuthoredSpeeds() {
+        val walker = WorldWalker(terrain("ballerina-capuccina"), null)
+        assertEquals("Walk", cappuccinaGait.clip(walker.pace(.38f), "Idle"))
+        assertEquals("Walk", cappuccinaGait.clip(.55f, "Walk"))
+        assertEquals("Run", cappuccinaGait.clip(.55f, "Run"))
+        assertEquals("Run", cappuccinaGait.clip(walker.pace(TAP_TRAVEL_STRENGTH), "Walk"))
+        assertEquals("Walk", cappuccinaGait.clip(cappuccinaGait.walkPace, "Run"))
+        assertEquals("Run", cappuccinaGait.clip(cappuccinaGait.runPace, "Walk"))
+    }
+
+    @Test fun cappucinaLooksDownTheFlightAndCanCollectInBothRooms() {
+        val id = "ballerina-capuccina"
+        val t = terrain(id)
+        assertTrue("Upper stair tread", t.spawn.z in -2.64f..-2.40f && t.spawn.y in -.34f..-.18f)
+        val facing = t.entryFacing(infoOf(id))
+        val eye = Vector3(0f,1.6f,0f)
+        val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
+        val focus = t.actorStart + Vector3(0f,WORLD_FOCUS_HEIGHT,0f)
+        val camera = anchor.follow(180f-facing, focus)
+        val view = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
+        val (dx,dz) = rotY(0f,1f,facing)
+        assertTrue("Behind her, looking downhill", view.y < -.40f && view.x*dx+view.z*dz > .4f)
+        val beans = t.pickupPositions.map { (it-t.origin)/WORLD_SCALE }
+        assertTrue("Library beans", beans.count { it.z > 1.45f } >= 10)
+        assertTrue("Lounge beans", beans.count { it.x > .05f && it.z < -.4f } >= 5)
+        assertTrue("Carpet trail", beans.count { it.x < 0f && it.z < 0f } >= 5)
+        assertEquals(30,t.pickupCells.toSet().size)
+        assertTrue("No beans behind her on the stairs",beans.none { it.z < t.spawn.z && it.x < 0f })
+    }
+
+    @Test fun niuLaiStandsOnTheVisibleBankAtAndBetweenCellCentres() {
+        val valley = capturedTerrain("niu-lai")
+        // Vertical intersections measured on the packaged bank triangles.
+        val points = listOf(Triple(-6.78f, -3.42f, -1.647f), Triple(-6.755f, -3.407f, -1.636f),
+            Triple(-6.45f, -2.25f, -1.989f))
+        for ((x,z,y) in points) {
+            val index = requireNotNull(valley.hitCell(Vector3(x,y,z)))
+            assertFalse(valley.cells[index].water.isFinite())
+            assertEquals(y, valley.bedAt(index,x,z), .065f)
+        }
+    }
+
+    @Test fun tungAndStrawberlinaMatchAtWalkingTappingAndSprintingSpeeds() {
+        val tung = WorldWalker(terrain("tung-tung-tung"), null)
+        val strawberry = WorldWalker(terrain("strawberlina"), null)
+        for (strength in listOf(.35f, .65f, TAP_TRAVEL_STRENGTH, 1f)) {
+            assertEquals(strawberry.pace(strength), tung.pace(strength), .001f)
+        }
+        assertEquals(2.2f, tung.pace(1f), .001f)
+    }
+
+    @Test fun tungStartsOnTheDryGardenRoadLookingAtThePavilion() {
+        val id = "tung-tung-tung"
+        val t = terrain(id)
+        assertEquals(-.78f,t.spawn.x,.001f)
+        assertEquals(3.06f,t.spawn.z,.001f)
+        assertFalse(t.cells[t.spawnIndex].water.isFinite())
+        val yaw = t.entryFacing(infoOf(id))
+        val (dx,dz) = rotY(0f,1f,yaw)
+        val towardVilla = Vector3(-1.35f-t.spawn.x,0f,-.55f-t.spawn.z).normalize()
+        assertTrue(dx*towardVilla.x+dz*towardVilla.z > .995f)
+        val eye = Vector3(0f,1.6f,0f)
+        val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
+        val focus = t.actorStart+Vector3(0f,WORLD_FOCUS_HEIGHT,0f)
+        val camera = anchor.follow(180f-yaw, focus)
+        val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
+        assertTrue(forward.x*dx+forward.z*dz > .70f)
+        val behind = camera.rotation.conjugate().rotateVector(eye-camera.position)-focus
+        assertTrue(behind.x*dx+behind.z*dz < -1f)
+    }
+
+    @Test fun villaPondTreesStopTravelAndKeepLogsOnTheApproachSide() {
+        val villa = terrain("tung-tung-tung")
+        val reportedSpot = Vector3(1.748f,-.6f,-3.593f)
+        assertNull(villa.hitCell(reportedSpot))
+        assertNull(TapRoute(villa).floorTarget(reportedSpot))
+        // Check the full walkable footprint against the island and forest edges.
+        for (c in villa.cells) for (dx in listOf(0f,1f)) for (dz in listOf(0f,1f)) {
+            val x = (c.ix+dx)*villa.cell
+            val z = (c.iz+dz)*villa.cell
+            assertTrue(x < .12f || z > -.62f-.23f*x)
+        }
+        for (i in villa.pickupCells) {
+            val c = villa.cells[i]
+            val x = (c.ix+.5f)*villa.cell
+            val z = (c.iz+.5f)*villa.cell
+            assertTrue("Log at $x,$z beside the pond trees", x <= -.43f || z >= -.056f-.23f*x)
+        }
+        assertTrue(villa.cells.any { it.water.isFinite() && it.water-it.ground >= .25f })
+    }
+
+    @Test fun villaCompletesEightTurnsAtConstantPitchWithinTheGarden() {
+        val t = terrain("tung-tung-tung")
+        val eye = Vector3(0f,1.6f,0f)
+        val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
+        val orbit = VillaOrbit()
+        val pan = VillaCameraPan(0f)
+        var yaw = 0f
+        for (step in 1..8) {
+            yaw += orbit.advance(1f,0,.016f)
+            assertEquals(step*45f,yaw,.001f)
+            val middle = pan.advance(yaw,.17f)
+            assertEquals((yaw-22.5f).mod(360f),middle,.001f)
+            assertEquals(yaw.mod(360f),pan.advance(yaw,.19f),.001f)
+            assertEquals(0f,orbit.advance(.9f,0,.016f),.001f)
+            orbit.advance(0f,0,.016f)
+            for ((i,c) in t.cells.withIndex()) {
+                if (i != t.spawnIndex && -1 !in c.links) continue
+                val feet = t.origin + Vector3((c.ix+.5f)*t.cell,c.ground,(c.iz+.5f)*t.cell)*WORLD_SCALE
+                val focus = feet + Vector3(0f,WORLD_FOCUS_HEIGHT,0f)
+                val rotation = anchor.rotation(yaw)
+                val camera = anchor.follow(yaw,focus)
+                val actual = camera.rotation.conjugate().rotateVector(eye-camera.position)
+                val offset = actual-focus
+                val expected = rotation.conjugate().rotateVector((eye-anchor.position).normalize())
+                val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
+                assertTrue("Turn $step at cell $i", (forward+expected).length()<.001f)
+                val radius = hypot(offset.x,offset.z)
+                val framed = focus + Vector3(0f,offset.y-radius,0f)
+                assertTrue("Character framing $step/$i", framed.y in (focus.y-.01f)..(focus.y+ACTOR_HEIGHT*.64f))
+                assertTrue(((actual-framed).normalize()-expected).length()<.025f)
+                assertEquals(FOLLOW_DISTANCE, offset.length(), .002f)
+                assertTrue((actual-focus).length()>ACTOR_HEIGHT*1.5f)
+            }
+        }
+        assertEquals(-45f,orbit.advance(0f,-1,.016f),.001f)
+        assertEquals(0f,orbit.advance(0f,-1,.10f),.001f)
+        assertEquals(-45f,orbit.advance(0f,-1,.6f),.001f)
+    }
+
+    @Test fun niuLaiStartsOnTheBankLookingIntoOpenWater() {
+        val valley = terrain("niu-lai")
+        assertFalse(valley.cells[valley.spawnIndex].water.isFinite())
+        val facing = valley.entryFacing(infoOf("niu-lai"))
+        val (dx,dz) = rotY(0f,1f,facing)
+        val shoreDistance = valley.cells.filter { it.water.isFinite() }.minOf {
+            hypot((it.ix+.5f)*valley.cell-valley.spawn.x, (it.iz+.5f)*valley.cell-valley.spawn.z)
+        }
+        assertTrue("The opening must be well up the dry bank", shoreDistance >= 4.8f)
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first { it.isDirectory }
+        val cows = File(assets, "worlds/niu-lai/valley/cattle.json").reader().use { JsonParser.parseReader(it).asJsonArray }
+        assertTrue("A nearby pasture cow must be in front of Niu Lai", cows.any {
+            val cow = it.asJsonObject
+            val x = cow["x"].asFloat - valley.spawn.x
+            val z = cow["z"].asFloat - valley.spawn.z
+            val distance = hypot(x,z)
+            val forwardFraction = (x*dx + z*dz)/distance
+            !cow["afloat"].asBoolean && distance in 2f..6f &&
+                kotlin.math.abs(cow["y"].asFloat - valley.spawn.y) < .65f &&
+                forwardFraction in 0.78f..0.96f
+        })
+        val depths = (1..60).map { step ->
+            val point = valley.spawn + Vector3(dx,0f,dz)*(step*valley.cell)
+            valley.hitCell(point)?.let { i -> valley.cells[i].water - valley.cells[i].ground }
+        }
+        assertTrue("The opening bearing must lead over a continuous stretch of lake",
+            depths.windowed(12).any { run -> run.all { it != null && it >= .12f } })
+    }
+
+    @Test fun valleyOpensBehindTheActorAcrossHeadingsAndSpreadsTheFlowers() {
+        val t = terrain("niu-lai")
+        val yaw = t.entryFacing(infoOf("niu-lai"))
+        val (fx, fz) = rotY(0f, 1f, yaw)
+        val forward = Vector3(fx, 0f, fz)
+        val eye = Vector3(.3f, 1.6f, -.2f)
+        val feet = t.actorStart
+        val focus = feet + Vector3(0f, WORLD_FOCUS_HEIGHT, 0f)
+        for (h in listOf(-135f, -40f, 0f, 75f, 165f)) {
+            val head = EulerAngles(0f, h, 0f).toQuat()
+            val anchor = worldViewAnchor(eye, head)
+            val camera = anchor.follow(180f-yaw, focus)
+            val facingInView = head.conjugate().rotateVector(camera.rotation.rotateVector(forward))
+            assertTrue(facingInView.z < -.65f && abs(facingInView.x) < .01f)
+        }
+        val sites = t.pickupCells.map { t.cells[it] }
+        assertEquals(30, sites.size)
+        assertTrue(sites.count { !it.water.isFinite() } >= 8)
+        for ((i, a) in sites.withIndex()) for (b in sites.drop(i+1))
+            assertTrue(hypot((a.ix-b.ix)*t.cell, (a.iz-b.iz)*t.cell)*WORLD_SCALE > 2f)
+        // At least one flower leads into the newly surveyed upstream reach.
+        assertTrue(sites.any { it.ix <= -138 && it.water.isFinite() })
+        val nearestSpacing = sites.map { a ->
+            sites.filter { it !== a }.minOf { b -> hypot((a.ix-b.ix)*t.cell, (a.iz-b.iz)*t.cell)*WORLD_SCALE }
+        }
+        assertTrue(nearestSpacing.average() > 2.35)
+        val closestToFalls = t.cells.filter { it.water-it.ground >= .26f }.minOf { c ->
+            hypot((c.ix+.5f)*t.cell + 24.16f, (c.iz+.5f)*t.cell - 4.69f)*WORLD_SCALE
+        }
+        assertTrue(closestToFalls < 20.5f)
+        assertEquals(8, sites.indices.map { pickupYaw("niu-lai", it).toInt()/45 }.toSet().size)
+    }
+
+    @Test fun everyValleyFlowerCanBeCollectedWithTheCowsInTheWay() {
+        val t = terrain("niu-lai")
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first { it.isDirectory }
+        val herd = File(assets, "worlds/niu-lai/valley/cattle.json").reader().use {
+            JsonParser.parseReader(it).asJsonArray.map { entry ->
+                val cow = entry.asJsonObject
+                cow["x"].asFloat to cow["z"].asFloat
+            }
+        }
+        // Reserve the cows' entire turning footprint, wave drift and bump displacement.
+        // The approach also needs room for the swimmer between neighbouring cell centres.
+        val clearance = t.cells.map { c ->
+            herd.minOf { (x, z) -> hypot((c.ix + .5f) * t.cell - x, (c.iz + .5f) * t.cell - z) }
+        }
+        for (cell in t.pickupCells) assertTrue("Flower too close to a cow", clearance[cell] >= 1.05f)
+        val figure = infoOf("niu-lai")
+        val walker = WorldWalker(t, figure.swimNeckHeight!! * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE)
+        val collected = mutableSetOf<Int>()
+        while (collected.size < WORLD_PICKUPS) {
+            val targets = t.pickupCells.filterIndexed { index, _ -> index !in collected }.toSet()
+            val path = route(t, walker.cellIndex, targets) { clearance[it] >= 1.04f }
+            assertTrue("Flower unreachable from the current bank or water cell", path.isNotEmpty())
+            follow(path, t, walker) { collected.add(it) }
+        }
     }
 
     @Test fun tappedRoutesReachOffCentreGoalsWithoutPausingAtWaypoints() {
@@ -72,6 +360,65 @@ class WorldCourseTest {
         WorldCell(i, 0, 0f, Float.NaN, intArrayOf(if (i < 8) i + 1 else -1, i - 1, -1, -1))
     }, emptyList(), 8f)
 
+    @Test fun roundActionsAppearTenSecondsAfterTheLastDestinationSelection() {
+        var time = 4300L
+        val round = WorldRound { time }
+        round.play()
+        repeat(3) {
+            time += 9900
+            round.updateIdleActions()
+            assertFalse(round.actionsVisible)
+            round.destinationSelected()
+        }
+        time += 9999
+        round.updateIdleActions()
+        assertFalse(round.actionsVisible)
+        time++
+        round.updateIdleActions()
+        assertTrue(round.actionsVisible)
+        time += 20000
+        round.updateIdleActions()
+        assertTrue(round.actionsVisible)
+        round.destinationSelected()
+        assertFalse(round.actionsVisible)
+        round.stop(RoundPhase.PAUSED)
+        time += 60000
+        round.play()
+        round.updateIdleActions()
+        assertFalse(round.actionsVisible)
+        time += 10001
+        round.updateIdleActions()
+        assertTrue(round.actionsVisible)
+        round.reset()
+        round.updateIdleActions()
+        assertFalse(round.actionsVisible)
+    }
+
+    @Test fun tapsEscapeDeadEndsThroughANarrowBend() {
+        val coordinates = listOf(0 to 0, 1 to 0, 2 to 0, 2 to 1, 2 to 2)
+        val map = WorldTerrain(1f, coordinates.map { (x,z) ->
+            WorldCell(x,z,0f,Float.NaN, intArrayOf(coordinates.indexOf(x+1 to z),
+                coordinates.indexOf(x-1 to z), coordinates.indexOf(x to z+1), coordinates.indexOf(x to z-1)))
+        }, emptyList(), 8f)
+        val walker = WorldWalker(map, null)
+        val route = TapRoute(map)
+        for (frameTime in listOf(.011f,.016f,.039f,.074f)) {
+            for (point in listOf(Vector3(2.98f,0f,2.99f), Vector3(.02f,0f,.03f))) {
+                val goal = requireNotNull(route.select(point,walker))
+                val start = walker.x to walker.z
+                route.advance(walker,frameTime,0f) {}
+                assertTrue(start != (walker.x to walker.z))
+                repeat(400) {
+                    route.advance(walker,frameTime,0f) {}
+                    assertTrue(map.fitsFootprint(walker.cellIndex, walker.x, walker.z))
+                }
+                assertFalse(route.active)
+                assertEquals(goal.x, walker.x, .00002f)
+                assertEquals(goal.z, walker.z, .00002f)
+            }
+        }
+    }
+
     @Test fun hoveringNeverQueuesOrReplacesAWaypoint() {
         val map = straightCourse()
         val walker = WorldWalker(map, null)
@@ -80,33 +427,28 @@ class WorldCourseTest {
         val preview = requireNotNull(route.floorTarget(hit))
         assertFalse(route.active)
         assertEquals(preview, route.select(hit, walker))
-        val first = route.legs.single()
+        val first = requireNotNull(route.leg)
         val distant = GroundPress(Vector3(.5f, 2f, .5f), Vector3(14f, -.15f, .5f))
         val edge = requireNotNull(route.beyondFloorTarget(distant, walker))
-        assertEquals(first, route.legs.single())
+        assertEquals(first, requireNotNull(route.leg))
         assertEquals(edge, route.selectBeyondFloor(distant, walker))
     }
 
-    @Test fun threeClicksRunThroughBothStopsWithinTheSameFrameBudget() {
-        val map = straightCourse()
-        val walker = WorldWalker(map, null)
-        val route = TapRoute(map)
-        for (x in listOf(.55f, .60f, 4.5f)) requireNotNull(route.select(Vector3(x, 0f, .5f), walker))
-        assertEquals(listOf(.5f, .55f, .60f), route.legs.map { it.start.x })
-        route.advance(walker, .20f, 0f) {}
-        assertEquals(1, route.legs.size)
-        assertEquals(.5f + walker.pace(.85f) * .2f / WORLD_SCALE, walker.x, .0001f)
-
-        // Even after two arrivals a fourth valid click starts a new group at the live feet.
+    @Test fun newTapChangesDirectionOnTheVeryNextFrame() {
+        val walker = WorldWalker(straightCourse(), null)
+        val route = TapRoute(straightCourse())
+        requireNotNull(route.select(Vector3(5.5f, 0f, .5f), walker))
+        route.advance(walker, .2f, 0f) {}
+        val before = walker.x
+        assertTrue(before > .5f)
+        requireNotNull(route.select(Vector3(.5f, 0f, .5f), walker))
+        assertEquals(before, requireNotNull(route.leg).start.x, 0f)
         assertNull(route.select(Vector3(-3f, 0f, -3f), walker))
-        requireNotNull(route.select(Vector3(2.5f, 0f, .5f), walker))
-        assertEquals(walker.x, route.legs.single().start.x, 0f)
-        assertEquals(2.5f, route.legs.single().points.last().x, 0f)
-        repeat(2) { requireNotNull(route.select(Vector3(3.5f + it, 0f, .5f), walker)) }
-        assertEquals(3, route.legs.size)
-        repeat(100) { route.advance(walker, .1f, 0f) {} }
+        route.advance(walker, 1f / 72f, 0f) {}
+        assertTrue(walker.x < before)
+        repeat(20) { route.advance(walker, .05f, 0f) {} }
         assertFalse(route.active)
-        assertEquals(4.5f, walker.x, .0001f)
+        assertEquals(.5f, walker.x, .0001f)
     }
 
     @Test fun edgeTapsKeepTheirAlongWallCoordinateAndFarTapsContinueForward() {
@@ -152,6 +494,22 @@ class WorldCourseTest {
         }
     }
 
+    @Test fun strawberlinaStartsOnTheSelectedCastleDeck() {
+        val floor = terrain("strawberlina")
+        val walker = WorldWalker(floor, null)
+        assertEquals(37.230152f, floor.entryFacing(infoOf("strawberlina")), .0001f)
+        assertEquals(.3424267f, walker.x, .00001f)
+        assertEquals(-.79380137f, walker.z, .00001f)
+        assertEquals(-1.05f, floor.cells[walker.cellIndex].ground, .001f)
+        assertTrue(floor.fitsFootprint(walker.cellIndex, walker.x, walker.z))
+        assertEquals(walker.support, floor.spawn.y, .00001f)
+        assertEquals(floor.origin.x + walker.x * WORLD_SCALE, floor.actorStart.x, .00001f)
+        assertEquals(floor.origin.z + walker.z * WORLD_SCALE, floor.actorStart.z, .00001f)
+        assertTrue(floor.capture!!.let { survey -> survey.cells[survey.spawnIndex].links.all { it >= 0 } })
+        assertFalse(walker.cellIndex in floor.pickupCells)
+        walker.collect(0f) { error("Strawberry collected before moving from the new spawn") }
+    }
+
     @Test fun bananitoStartsOnTheCocktailDeckAndCannotWalkOntoTheExtrapolatedBeach() {
         val beach = terrain("bananito")
         val walker = WorldWalker(beach, null)
@@ -193,37 +551,61 @@ class WorldCourseTest {
         assertFalse(canRunInView(margin, false))
     }
 
-    @Test fun cameraKeepsClearanceOnSlopesWaterStackedDecksAndBeyondThePlayableEdge() {
-        val map = WorldTerrain(1f, listOf(
-            WorldCell(0,0,0f,Float.NaN,intArrayOf(1,-1,-1,-1)),
-            WorldCell(1,0,1f,Float.NaN,intArrayOf(-1,0,-1,-1)),
-            WorldCell(1,0,4f,Float.NaN,intArrayOf(-1,-1,-1,-1)),
-            WorldCell(0,1,-1f,.35f,intArrayOf(-1,-1,-1,-1))
-        ), emptyList(), 2f)
-        fun at(x: Float,y: Float,z: Float) = map.origin + Vector3(x,y,z) * WORLD_SCALE
-        val low = map.cameraEye(at(1.25f,-1f,.5f), map.actorStart)
-        assertEquals(at(1.25f,.75f,.5f).y + .24f, low.y, .0001f)
-        assertEquals(at(1.5f,4f,.5f).y - .24f,
-            map.cameraEye(at(1.5f,6f,.5f), map.actorStart).y, .0001f)
-        val water = map.cameraEye(at(.5f,-2f,1.5f), at(.5f,-1f,1.5f))
-        assertEquals(at(.5f,.35f,1.5f).y + .24f, water.y, .0001f)
-        val acrossWall = map.cameraEye(at(.5f,1f,1.5f), map.actorStart)
-        assertTrue(acrossWall.z < at(.5f,1f,1f).z)
-        val beyondEdge = map.cameraEye(at(4f,1f,.5f), map.actorStart)
-        assertTrue(beyondEdge.x in at(1.5f,1f,.5f).x..at(1.58f,1f,.5f).x)
-    }
-
-    @Test fun orbitAtWorldBoundariesKeepsTheEyeInsideTheCapture() {
+    @Test fun outerGroundIsReservedForTheCameraAndItemsHaveAnInteriorApproach() {
         for (id in FIGURE_IDS) {
             val t = terrain(id)
-            for ((i,node) in t.cells.withIndex()) {
-                if (-1 !in node.links || i % 7 != 0) continue
-                val feet = t.origin + Vector3((node.ix+.5f)*t.cell, node.ground, (node.iz+.5f)*t.cell)*WORLD_SCALE
-                for ((x,z) in listOf(3.5f to 0f, -3.5f to 0f, 0f to 3.5f, 0f to -3.5f, 2.5f to 2.5f)) {
-                    val eye = t.cameraEye(feet + Vector3(x,1.4f,z), feet, i)
-                    val local = (eye-t.origin) / WORLD_SCALE
-                    assertNotNull("$id eye escaped at cell $i", t.hitCell(local))
+            val capture = t.capture!!
+            val cells = capture.cells.associateBy { Triple(it.ix,it.iz,it.ground) }
+            for (c in t.cells) assertTrue("$id walks on the capture rim",
+                cells.getValue(Triple(c.ix,c.iz,c.ground)).links.all { it >= 0 })
+            for (i in t.pickupCells) assertTrue("$id item on the walking boundary",
+                t.cells[i].links.all { it >= 0 })
+            val rimPoint = capture.cells.asSequence().filter { -1 in it.links }.map {
+                Vector3((it.ix+.5f)*t.cell,it.ground,(it.iz+.5f)*t.cell)
+            }.first { t.hitCell(it) == null }
+            assertNull(TapRoute(t).floorTarget(rimPoint))
+        }
+    }
+
+    @Test fun followDistanceAndFramingHoldWhileOrbitingAtTheInnerWalkingLimit() {
+        val tracked = Vector3(0f,1.6f,0f)
+        val anchor = worldViewAnchor(tracked,EulerAngles(0f,0f,0f).toQuat())
+        for (id in FIGURE_IDS) {
+            val t = terrain(id)
+            for ((i,c) in t.cells.withIndex()) {
+                if (-1 !in c.links) continue
+                val nearEdge = t.legalPoint(i, (c.ix + if (c.links[0] < 0) .999f else .001f)*t.cell,
+                    (c.iz + if (c.links[2] < 0) .999f else .001f)*t.cell)
+                val x = nearEdge.x
+                val z = nearEdge.z
+                val feet = t.origin + Vector3(x,t.bedAt(i,x,z),z)*WORLD_SCALE
+                val focus = feet + Vector3(0f, WORLD_FOCUS_HEIGHT, 0f)
+                for (yaw in 0 until 360 step 30) {
+                    val camera = anchor.follow(yaw.toFloat(),focus)
+                    val framed = camera.position + camera.rotation.rotateVector(focus)
+                    val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
+                    assertEquals("$id tilt at $i/$yaw", -.7071068f, forward.y, .0002f)
+                    assertEquals("$id guardrail boom at $i/$yaw", FOLLOW_DISTANCE,(framed-tracked).length(),.002f)
+                    assertTrue("$id subject shifted at $i/$yaw", (framed-anchor.position).length()<.002f)
                 }
+            }
+        }
+    }
+
+    @Test fun turningAtTheRailKeepsTheSubjectAnchoredAndAllowsPhysicalLean() {
+        val eye = Vector3(.12f,1.48f,-.25f)
+        val lean = Vector3(.22f,-.35f,.15f)
+        for (heading in listOf(-73f,0f,140f)) {
+            val head = EulerAngles(0f,heading,0f).toQuat()
+            val anchor = worldViewAnchor(eye,head)
+            for (yaw in 0 until 360 step 15) {
+                val focus = Vector3(4.2f,.73f,-2.1f)
+                val camera = anchor.follow(yaw.toFloat(),focus)
+                val sceneFocus = camera.position + camera.rotation.rotateVector(focus)
+                val throughHeadset = head.conjugate().rotateVector(sceneFocus-eye)
+                assertTrue((throughHeadset-Vector3(0f,0f,-FOLLOW_DISTANCE)).length()<.001f)
+                val leaned = head.conjugate().rotateVector(sceneFocus-(eye+lean))
+                assertTrue((throughHeadset-leaned-head.conjugate().rotateVector(lean)).length()<.001f)
             }
         }
     }
@@ -279,16 +661,16 @@ class WorldCourseTest {
             val neck = figure.swimNeckHeight!! * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE
             val walker = WorldWalker(terrain, neck)
             val start = walker.x
-            var frames = 0
             while (!walker.swimming || walker.waterDepth < neck) {
+                val previousX = walker.x
                 walker.advance(-1f, 0f, 1f, 1f/72, 0f) { }
-                assertTrue("Blocked at the bank in $id", ++frames < 4*72)
+                assertTrue("Blocked at the bank in $id", walker.x < previousX)
             }
             assertEquals(neck, terrain.cells[walker.cellIndex].water - walker.support, .0001f)
-            frames = 0
             while (walker.x < start) {
+                val previousX = walker.x
                 walker.advance(1f, 0f, 1f, 1f/72, 0f) { }
-                assertTrue("Cannot climb out in $id", ++frames < 4*72)
+                assertTrue("Cannot climb out in $id", walker.x > previousX)
             }
             assertFalse(walker.swimming)
         }
@@ -312,13 +694,35 @@ class WorldCourseTest {
         }
     }
 
+    @Test fun gardenPathEntersAnkleDeepWaterBeforeTheBodyFloats() {
+        val map = terrain("secret-capybara-toilet")
+        val walker = WorldWalker(map, .23f)
+        var lastDepth = 0f
+        val wadingDepths = mutableListOf<Float>()
+        repeat(500) {
+            walker.advance(-1f, 0f, .45f, 1/72f, 0f) { }
+            val depth = (walker.waterLevel - walker.support).coerceAtLeast(0f)
+            assertTrue(depth - lastDepth in -.001f.. .012f)
+            if (depth > 0f && !walker.swimming) {
+                wadingDepths += depth
+                assertEquals(walker.ground, walker.support, .0001f)
+            }
+            lastDepth = depth
+        }
+        assertTrue(wadingDepths.any { it < .015f })
+        assertTrue(wadingDepths.any { it in .10f.. .18f })
+        assertTrue(walker.swimming)
+        assertEquals(.23f, lastDepth, .001f)
+    }
+
     @Test fun curvedGardenBankRaisesSwimmerOntoScannedMudAndPath() {
         val map = terrain("secret-capybara-toilet")
         val walker = WorldWalker(map, .23f)
         fun index(x: Int, z: Int) = map.cells.indexOfFirst { it.ix == x && it.iz == z }
-        // Along this curve the old rectangular pond placed the bed below
-        // exposed mud, including (-1, 6), whose scan height is above water.
-        for ((wet, mud, z) in listOf(Triple(-8, -1, 6), Triple(-24, -15, 17))) {
+        val formerSlope = map.cells[index(-9,17)]
+        assertTrue("The former slanted bank must be underwater", formerSlope.water - formerSlope.ground > .20f)
+        // Follow two transects across the curved bank in the source panorama.
+        for ((wet, mud, z) in listOf(Triple(-8, 4, 6), Triple(-7, 8, -3))) {
             follow(route(map, walker.cellIndex, setOf(index(wet, z))), map, walker) { }
             assertTrue(walker.swimming)
             var frames = 0

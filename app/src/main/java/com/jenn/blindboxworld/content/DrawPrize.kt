@@ -1,5 +1,6 @@
 package com.jenn.blindboxworld.content
 
+import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.random.Random
@@ -38,6 +39,14 @@ internal sealed interface DrawPrize {
         }
     }
 }
+
+internal fun resetPlayerProgress(prefs: SharedPreferences) {
+    prefs.edit().clear().putInt("coins", START_COINS).putBoolean("drawCharactersToUnlock", true).apply()
+}
+
+internal fun ownedCharacters(prefs: SharedPreferences, previewAll: Boolean): Set<String> =
+    if (previewAll && !prefs.getBoolean("drawCharactersToUnlock", false)) FIGURE_IDS.toSet()
+    else prefs.getStringSet("figures", emptySet()).orEmpty().toSet()
 
 internal fun libraryUnlocks(saved: Set<String>): Set<String> =
     (ACCESSORIES.take(3) + ACCESSORIES.filter { it.id in saved }).mapTo(mutableSetOf()) { it.id }

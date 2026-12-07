@@ -1,5 +1,6 @@
 package com.jenn.blindboxworld.content
 
+import android.util.Log
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.TransformComponent
@@ -42,14 +43,22 @@ internal class GazeTarget(private val root: Entity) {
 
     private var filtered: Vector3? = null
     private var lastSample = 0L
+    private var reportedVisible = false
+
+    private fun reportFirstVisible() {
+        if (reportedVisible) return
+        reportedVisible = true
+        Log.i("BlindboxGaze", "Eye pose received and target enabled")
+    }
 
     fun dispose() { if (entity.valid) entity.releaseScene() }
 
     /** Return the rendered ground contact in the same coordinate space used by navigation. */
     fun update(ray: Pair<Vector3, Vector3>?, head: HMDPose?, roomFloor: Boolean, visible: Boolean,
-               walkSurface: Entity? = null): GroundPress? {
+               walkSurface: Entity? = null, destination: WorldDestination? = null): GroundPress? {
         if (!visible || ray == null || head == null) {
             entity.enabled = false
+            destination?.hideCursor()
             filtered = null
             return null
         }
@@ -79,9 +88,18 @@ internal class GazeTarget(private val root: Entity) {
         val at = point ?: (localEye + d * 2f)
         val delta = at - localEye
         val distance = sqrt(delta.x*delta.x + delta.y*delta.y + delta.z*delta.z)
-        if (distance < .05f) { entity.enabled=false; return null }
+        if (distance < .05f) { entity.enabled=false; destination?.hideCursor(); return null }
         val ground = point != null && ((roomFloor && at.y < .08f) || hit?.entity?.tagged("walkSurface") != null)
         val size = (distance / 2f).coerceIn(.5f, 2.5f)
+        if (destination != null && walkSurface != null && hit?.entity?.tagged("walkSurface") != null) {
+            entity.enabled = false
+            val contact = GroundPress(walkSurface.convertPositionFrom(eye, null),
+                walkSurface.convertPositionFrom(hit.position, null), hit.entity.tagged("walkSurfaceMargin") != null)
+            return contact.takeIf { destination.showCursor(it, .039f * size) }
+                ?.also { reportFirstVisible() }
+        }
+        destination?.hideCursor()
+        if (destination != null && point == null) { entity.enabled = false; return null }
         if (ground) entity.place(at.x, at.y + .012f, at.z, size, pitch = -90f)
         else {
             val p = at - delta * (.012f / distance)
@@ -89,6 +107,7 @@ internal class GazeTarget(private val root: Entity) {
             entity.components[TransformComponent::class.java]?.setQuaternion(root.convertRotationFrom(head.rotation, null))
         }
         entity.enabled = true
+        reportFirstVisible()
         if (!ground) return null
         if (roomFloor) return GroundPress(localEye, at)
         val surface = walkSurface ?: return null

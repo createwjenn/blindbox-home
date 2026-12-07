@@ -11,3 +11,5 @@ Geographic reference: https://sfocii.org/sites/default/files/inline-files/Transb
 Status: implemented in design/sf_skyline.py and integrated into collection-room.glb. All eight .look variants were regenerated. The base loft lighting and furniture geometry are preserved. Retired generic skyline mesh references are removed, including orphan nodes.
 
 Verification: all variants have identical SF geometry and valid buffer bounds. Four window-view renders are in sf-window-{sunrise,day,sunset,night}.png. This is a modeled, Rincon Hill-inspired panorama rather than a photographic or surveyed view.
+
+The December bay revision uses a single 2K water image per lighting/weather look, a near-window UV layout, and a continuous East Bay shore beyond Yerba Buena Island. Run `python3 design/refresh_bay.py` from the app root to refresh just these surfaces in the shipped loft and all eight existing studies. Window comparisons and a PICO night capture are in `verification/2026-12-06-sf-bay/`.

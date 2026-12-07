@@ -9,10 +9,13 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.atan2
 
+internal const val WORLD_PICKUP_RADIUS = .56f
 internal const val WORLD_PICKUPS = 30
 internal const val WORLD_SCALE = 2.4f
 internal const val ACTOR_HEIGHT = .88f
+internal const val FOLLOW_DISTANCE = 3.2f
 
 /** A surface on the website's bidirectional, clearance-checked movement graph. */
 internal data class WorldCell(
@@ -25,14 +28,25 @@ internal class WorldTerrain(
     val pickupCells: List<Int>,
     val runSpeed: Float,
     val spawnIndex: Int = 0,
+    val decalGround: DecalGround? = null,
+    private val footGround: DecalGround? = null,
+    val capture: WorldTerrain? = null,
+    private val captureIndices: IntArray? = null,
+    val pondLevel: Float? = null,
+    spawnPoint: Vector3? = null,
 ) {
     private fun center(i: Int) = (i + .5f) * cell
-    val spawn = cells[spawnIndex].let { Vector3(center(it.ix), it.ground, center(it.iz)) }
+    val spawn = spawnPoint ?: cells[spawnIndex].let { Vector3(center(it.ix), it.ground, center(it.iz)) }
     // Keep the original Tung entry framing. The other captures use their own authored spawns.
-    val origin = Vector3(-spawn.x * WORLD_SCALE, (.12f - spawn.y) * WORLD_SCALE, -(spawn.z + 1.08f) * WORLD_SCALE)
+    val origin: Vector3 = capture?.origin ?: Vector3(-spawn.x * WORLD_SCALE, (.12f - spawn.y) * WORLD_SCALE, -(spawn.z + 1.08f) * WORLD_SCALE)
     private fun stage(x: Float, y: Float, z: Float) =
         Vector3(origin.x + x * WORLD_SCALE, origin.y + y * WORLD_SCALE, origin.z + z * WORLD_SCALE)
     val actorStart = stage(spawn.x, spawn.y, spawn.z)
+    fun entryFacing(figure: FigureInfo): Float {
+        if (figure.id != "niu-lai") return figure.spawnFacing
+        // Aim down the lake beside the grassy bank so the grazer clears the welcome card.
+        return Math.toDegrees(atan2(-11.2f - spawn.x, -.72f - spawn.z).toDouble()).toFloat()
+    }
     val pickupPositions = pickupCells.map { i ->
         val p = cells[i]
         val height = if (p.water.isFinite()) p.water + .11f else p.ground + .22f
@@ -83,60 +97,9 @@ internal class WorldTerrain(
         return GroundPoint(i,cx+dx,cz+dz)
     }
 
-    /** Sweep the camera boom through the actor's connected deck in capture coordinates.
-     * An endpoint alone can be inside the map on the far side of a wall or a gap. */
-    fun cameraEye(eye: Vector3, feet: Vector3, actorCell: Int? = null): Vector3 {
-        val x = (feet.x - origin.x) / WORLD_SCALE
-        val z = (feet.z - origin.z) / WORLD_SCALE
-        val ground = (feet.y - origin.y) / WORLD_SCALE
-        val dx = (eye.x - feet.x) / WORLD_SCALE
-        val dz = (eye.z - feet.z) / WORLD_SCALE
-        val column = columns[columnKey(floor(x / cell).toInt(), floor(z / cell).toInt())]
-        var index = actorCell?.takeIf { column?.contains(it) == true }
-            ?: column?.minByOrNull { abs(surfaceHeight(it, x, z) - ground) }
-        var fraction = 0f
-        if (index != null) {
-            var deck: Int = index
-            val steps = ceil(maxOf(abs(dx), abs(dz)) / (cell * .25f)).toInt().coerceAtLeast(1)
-            for (step in 1..steps) {
-                val end = step.toFloat() / steps
-                val lastZ = z + dz * fraction
-                fun reachable(t: Float): Int {
-                    val px = x + dx * t
-                    val pz = z + dz * t
-                    val across = nextCell(deck, px, lastZ)
-                    if (across < 0) return -1
-                    val next = nextCell(across, px, pz)
-                    return if (next >= 0 && fitsFootprint(next, px, pz)) next else -1
-                }
-                val next = reachable(end)
-                if (next < 0) {
-                    var blocked = end
-                    repeat(6) {
-                        val mid = (fraction + blocked) * .5f
-                        if (reachable(mid) >= 0) fraction = mid else blocked = mid
-                    }
-                    deck = reachable(fraction)
-                    break
-                }
-                fraction = end
-                deck = next
-            }
-            index = deck.takeIf { it >= 0 }
-        }
-        val px = x + dx * fraction
-        val pz = z + dz * fraction
-        val floorY = index?.let { surfaceHeight(it, px, pz) } ?: ground
-        val low = origin.y + floorY * WORLD_SCALE + .24f
-        var high = Float.POSITIVE_INFINITY
-        for (other in columns[columnKey(floor(px / cell).toInt(), floor(pz / cell).toInt())].orEmpty()) {
-            if (other == index) continue
-            val ceiling = origin.y + surfaceHeight(other, px, pz) * WORLD_SCALE - .24f
-            if (ceiling >= low) high = minOf(high, ceiling)
-        }
-        return Vector3(feet.x + (eye.x-feet.x)*fraction, eye.y.coerceIn(low, high),
-            feet.z + (eye.z-feet.z)*fraction)
-    }
+    fun interiorTerrain(walk: List<WorldCell>, picks: List<Int>, start: Int, indices: IntArray,
+                        spawnPoint: Vector3? = null) =
+        WorldTerrain(cell, walk, picks, runSpeed, start, decalGround, footGround, this, indices, pondLevel, spawnPoint)
 
     /** A frame advances less than one cell per axis. A missing edge is a wall, cliff, or map boundary. */
     fun nextCell(current: Int, x: Float, z: Float): Int {
@@ -176,7 +139,9 @@ internal class WorldTerrain(
     /** Interpolate only between connected surfaces on the same deck. This
      * forms an actual ramp from the swimming depth to the top of a bank. */
     fun bedAt(index: Int, x: Float, z: Float): Float {
+        if (capture != null) return capture.bedAt(captureIndices!![index], x, z)
         val p = cells[index]
+        if (pondLevel != null && footGround != null) return footGround.sample(x, z, p.ground)
         val dx = (x - center(p.ix)) / cell
         val dz = (z - center(p.iz)) / cell
         val xi = if (dx >= 0f) 0 else 1
@@ -189,12 +154,31 @@ internal class WorldTerrain(
         val sz = abs(dz)
         val a = p.ground * (1f-sx) + (xn?.ground ?: p.ground) * sx
         val b = (zn?.ground ?: p.ground) * (1f-sx) + yn * sx
-        return a * (1f-sz) + b * sz
+        val deck = a * (1f-sz) + b * sz
+        val surveyed = footGround?.sample(x, z, deck) ?: return deck
+        return if (p.water.isFinite()) maxOf(p.ground, surveyed) else surveyed
     }
 
     companion object {
+        fun footingAsset(slug: String): String? = when (slug) {
+            "niu-lai" -> "worlds/$slug/valley/footing.bin"
+            "secret-capybara-toilet" -> "worlds/$slug/garden-pond/footing.bin"
+            else -> null
+        }
+
+        fun gardenWaterLevel(slug: String, cells: List<WorldCell>): Float? =
+            if (slug == "secret-capybara-toilet") cells.first { it.water.isFinite() }.water else null
+
+        fun navigationAsset(slug: String): String = when (slug) {
+            "niu-lai" -> "worlds/$slug/valley/navigation.json"
+            "chill-guy" -> "worlds/$slug/meadow/navigation.json"
+            "ballerina-capuccina" -> "worlds/$slug/foyer/navigation.json"
+            "secret-capybara-toilet" -> "worlds/$slug/garden-pond/navigation.json"
+            else -> "worlds/$slug/navigation.json"
+        }
+
         suspend fun load(context: Context, slug: String): WorldTerrain = withContext(Dispatchers.IO) {
-            val json = context.assets.open("worlds/$slug/navigation.json").bufferedReader().use { JSONObject(it.readText()) }
+            val json = context.assets.open(navigationAsset(slug)).bufferedReader().use { JSONObject(it.readText()) }
             val cells = json.getJSONArray("nodes").let { rows ->
                 List(rows.length()) { i ->
                     val row = rows.getJSONArray(i)
@@ -219,15 +203,23 @@ internal class WorldTerrain(
                 }
             }
             require(pickupCells.all { it in reachable }) { "$slug has a pickup disconnected from the spawn" }
+            val folder = "worlds/$slug"
+            val decal = if ("decal-ground.bin" in context.assets.list(folder).orEmpty())
+                context.assets.open("$folder/decal-ground.bin").buffered().use { DecalGround(java.io.DataInputStream(it)) }
+                else null
+            val footing = footingAsset(slug)?.let { path ->
+                context.assets.open(path).buffered().use { DecalGround(java.io.DataInputStream(it)) }
+            }
             WorldTerrain(json.getDouble("cell").toFloat(), cells, pickupCells,
-                json.getDouble("runSpeed").toFloat(), spawnIndex)
+                json.getDouble("runSpeed").toFloat(), spawnIndex, decal, footing, pondLevel = gardenWaterLevel(slug, cells)).playableInterior(slug)
         }
     }
 }
 
 
 /** Shared by the controller and route replay. Collision checks every crossed part of a frame. */
-internal class WorldWalker(private val terrain: WorldTerrain, private val neckDepth: Float?) {
+internal class WorldWalker(private val terrain: WorldTerrain, private val neckDepth: Float?,
+                           val cattle: CowContacts? = null) {
     var x = terrain.spawn.x
         private set
     var z = terrain.spawn.z
@@ -237,9 +229,15 @@ internal class WorldWalker(private val terrain: WorldTerrain, private val neckDe
     private val acquired = BooleanArray(terrain.pickupCells.size)
     private val surface get() = terrain.cells[cellIndex]
     val ground get() = terrain.bedAt(cellIndex, x, z)
-    val waterDepth get() = surface.water - ground
-    val swimming get() = waterDepth > .06f
-    val support get() = if (swimming && neckDepth != null) maxOf(ground, surface.water - neckDepth) else ground
+    val waterLevel get() = terrain.pondLevel ?: surface.water
+    val waterDepth get() = waterLevel - ground
+    val swimming get() = if (terrain.pondLevel != null && neckDepth != null) waterDepth >= neckDepth else waterDepth > .06f
+    val support get() = if (swimming && neckDepth != null) maxOf(ground, waterLevel - neckDepth) else ground
+
+    var touchedCow = false
+        private set
+
+    init { cattle?.track(x,support,z) }
 
     fun pace(strength: Float): Float {
         // Preserve a slow precision range; use full deflection to run a large world course.
@@ -249,16 +247,24 @@ internal class WorldWalker(private val terrain: WorldTerrain, private val neckDe
     }
 
     fun advance(dx: Float, dz: Float, strength: Float, seconds: Float, lift: Float, caught: (Int) -> Unit) {
+        touchedCow = false
         val duration = seconds.coerceIn(0f, .25f)
         val pieces = ceil(terrain.runSpeed * duration / (WORLD_SCALE * terrain.cell * .3f)).toInt().coerceAtLeast(1)
+        fun clearOfCow(nx: Float, nz: Float): Boolean {
+            if (cattle == null || (nx == x && nz == z)) return true
+            if (!cattle.hit(nx, support+lift/WORLD_SCALE, nz, dx, dz)) return true
+            touchedCow = true
+            return false
+        }
         repeat(pieces) {
             val step = pace(strength) * duration / pieces / WORLD_SCALE
             val nextX = x + dx * step
             val cx = terrain.nextCell(cellIndex, nextX, z)
-            if (cx >= 0 && terrain.fitsFootprint(cx, nextX, z)) { x = nextX; cellIndex = cx }
+            if (cx >= 0 && terrain.fitsFootprint(cx, nextX, z) && clearOfCow(nextX,z)) { x = nextX; cellIndex = cx }
             val nextZ = z + dz * step
             val cz = terrain.nextCell(cellIndex, x, nextZ)
-            if (cz >= 0 && terrain.fitsFootprint(cz, x, nextZ)) { z = nextZ; cellIndex = cz }
+            if (cz >= 0 && terrain.fitsFootprint(cz, x, nextZ) && clearOfCow(x,nextZ)) { z = nextZ; cellIndex = cz }
+            cattle?.track(x,support+lift/WORLD_SCALE,z)
             collect(lift, caught)
         }
     }
@@ -272,7 +278,7 @@ internal class WorldWalker(private val terrain: WorldTerrain, private val neckDe
             val item = terrain.pickupPositions[i]
             val dx = item.x - px
             val dz = item.z - pz
-            if (dx*dx + dz*dz <= .56f*.56f && item.y >= feet - .13f && item.y <= feet + ACTOR_HEIGHT + .18f) {
+            if (dx*dx + dz*dz <= WORLD_PICKUP_RADIUS * WORLD_PICKUP_RADIUS && item.y >= feet - .13f && item.y <= feet + ACTOR_HEIGHT + .18f) {
                 acquired[i] = true
                 caught(i)
             }

@@ -26,7 +26,7 @@ internal class PondKoi private constructor(private val level: Float, private val
             val angle = seconds * f.speed + f.phase
             val x = f.x + cos(angle) * f.radius
             val z = f.z + sin(angle) * f.radius * .7f
-            val y = level + .014f + sin(seconds * 1.6f + index) * .005f
+            val y = level - .025f + sin(seconds * 1.6f + index) * .005f
             val yaw = atan2(-sin(angle), cos(angle) * .7f)
             val degrees = 180f / Math.PI.toFloat()
             f.body.setPosition(Vector3(x, y, z))

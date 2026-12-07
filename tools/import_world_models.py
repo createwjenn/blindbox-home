@@ -164,6 +164,44 @@ def add_swim_height_mask(doc, binary):
             material.update(alphaMode='MASK', alphaCutoff=0.0)
 
 
+def close_strawberlina_run(doc, binary):
+    """Fill the missing time-zero pose with the last pose of the 24 fps run."""
+    clip = next(a for a in doc['animations'] if a['name'] == 'Run')
+    def read(index):
+        a = doc['accessors'][index]
+        v = doc['bufferViews'][a['bufferView']]
+        width = {'SCALAR':1, 'VEC3':3, 'VEC4':4}[a['type']]
+        return np.ndarray((a['count'],width), '<f4', buffer=binary,
+                          offset=v.get('byteOffset',0)+a.get('byteOffset',0),
+                          strides=(v.get('byteStride',width*4),4)).copy()
+
+    def prepend(index, first, values):
+        a = doc['accessors'][index]
+        frames = np.vstack((first,values)).astype('<f4')
+        binary.extend(bytes(-len(binary)%4))
+        view = len(doc['bufferViews'])
+        doc['bufferViews'].append(dict(buffer=0, byteOffset=len(binary), byteLength=frames.nbytes))
+        binary.extend(frames.tobytes())
+        doc['accessors'].append(dict(bufferView=view, count=len(frames), componentType=5126,
+                                     type=a['type'], min=frames.min(0).tolist(), max=frames.max(0).tolist()))
+        return len(doc['accessors'])-1
+
+    clocks = {}
+    for sampler in clip['samplers']:
+        source = sampler['input']
+        times = read(source)
+        values = read(sampler['output'])
+        if times[0,0] <= 0 or np.array_equal(values[0],values[-1]):
+            continue
+        if source not in clocks:
+            clocks[source] = prepend(source,[0.],times)
+        first = values[-1]
+        if values.shape[1] == 4 and np.dot(first,values[0]) < 0:
+            first = -first
+        sampler['input'] = clocks[source]
+        sampler['output'] = prepend(sampler['output'],first,values)
+
+
 def export_actor(source, destination):
     raw = source.read_bytes()
     size, = struct.unpack_from('<I', raw, 12)
@@ -194,6 +232,8 @@ def export_actor(source, destination):
             values[:, 0], values[:, 2] = hip[0], hip[2]
             accessor['min'], accessor['max'] = values.min(0).tolist(), values.max(0).tolist()
             del values
+    if destination.parent.name == 'strawberlina':
+        close_strawberlina_run(doc, binary)
     if destination.parent.name in ('secret-capybara-toilet', 'niu-lai', 'tralalero-tralala'):
         add_swim_height_mask(doc, binary)
     write_glb(destination, doc, binary)
@@ -303,11 +343,16 @@ if __name__ == '__main__':
         source = args.dist / 'assets' / folder
         destination = ASSETS / 'worlds' / slug
         destination.mkdir(parents=True, exist_ok=True)
+        if slug == 'ballerina-capuccina':
+            # The replacement gallery and navigation come from import_world_mesh.
+            export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
+            continue
         nav = (json.loads(subprocess.check_output(['node', Path(__file__).with_name('capybara_bank.mjs'), source]))
                if slug == 'secret-capybara-toilet' else json.loads((source / 'navigation-playable.json').read_text()))
         if slug != 'tung-tung-tung':  # The existing courtyard and its three-clip rig are already full detail.
-            sx, sy, sz = nav['spawn']
-            export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08), tile_beach=slug == 'bananito')
+            if slug != 'strawberlina':
+                sx, sy, sz = nav['spawn']
+                export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08), tile_beach=slug == 'bananito')
             export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
         if slug in ('secret-capybara-toilet', 'tralalero-tralala', 'niu-lai', 'tung-tung-tung'):
             export_shorelines(nav, destination)

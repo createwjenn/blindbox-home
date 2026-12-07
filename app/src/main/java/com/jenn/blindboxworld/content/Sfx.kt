@@ -20,7 +20,11 @@ class Sfx {
     private var ambient: AudioPlayerController? = null
 
     private fun res(name: String): AudioResource? = resources[name] ?: try {
-        AudioResource.load(name, "asset://sfx/$name.wav", LoadType.FROM_ASSETS).also { resources[name] = it }
+        AudioResource.load(name, "asset://sfx/$name.wav", LoadType.FROM_ASSETS).also {
+            // The cache outlives each SpatialView. Release these global resources in release().
+            it.toGlobal()
+            resources[name] = it
+        }
     } catch (e: Exception) {
         Log.w(TAG, "audio load failed: $name", e); null
     }
@@ -46,6 +50,17 @@ class Sfx {
             entity.playAudio(r).also { it.setVolume(volume); live += it }
         } catch (e: Exception) {
             Log.w(TAG, "play failed: $name", e); null
+        }
+    }
+
+    /** Collection feedback stays audible as the pickup disappears and the camera follows the actor. */
+    fun playWorldPickup(actor: Entity) {
+        if (actor.components[AmbientAudioComponent::class.java] == null) {
+            actor.components.set(AmbientAudioComponent(1f,
+                com.pico.spatial.core.ecs.audio.AmbientOrientationMode.ORIENTATION_ONLY))
+        }
+        if (play(actor, "spark_catch") != null && WorldVerification.active) {
+            Log.i(TAG, "Pickup chime started")
         }
     }
 

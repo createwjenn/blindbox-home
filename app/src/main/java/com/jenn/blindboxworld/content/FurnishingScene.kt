@@ -1,5 +1,7 @@
 package com.jenn.blindboxworld.content
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.CollisionComponent
@@ -35,7 +37,7 @@ private fun mountTarget(content: SpatialViewContent, holder: Entity, piece: Furn
         // Leave the centre of the rug available for ordinary floor walking.
         fun box(w:Float,h:Float,d:Float,x:Float,y:Float,z:Float) =
             ShapeResource.createBox(Vector3(w,h,d)).offsetByTranslation(Vector3(x,y,z))
-        val shapes=when(piece.id) {
+        val shapes=when(piece.modelId) {
             "wool-rug" -> listOf(
                 box(piece.width,.045f,.06f,0f,.025f,-piece.depth*.5f),
                 box(piece.width,.045f,.06f,0f,.025f,piece.depth*.5f),
@@ -57,7 +59,7 @@ private fun mountMeshTargets(holder: Entity, piece: Furnishing, content: Spatial
                              choose: (String) -> Boolean, owned: MutableList<Entity>) {
     // Thin art and scattered foliage need a continuous gaze target. Their
     // authored bounds are relative to the pivot used to move the furniture.
-    if (piece.wall || piece.id in setOf("laurel-left", "laurel-right", "arc-lamp", "mushroom",
+    if (piece.wall || piece.modelId in setOf("laurel-left", "laurel-right", "arc-lamp", "mushroom",
             "table-globe", "sofa-lamp", "orb") || piece.category in setOf("plant", "lamp", "vase", "sculpt")) {
         owned.add(mountTarget(content, holder, piece, choose))
         return
@@ -90,7 +92,7 @@ private fun mountMeshTargets(holder: Entity, piece: Furnishing, content: Spatial
                 .offsetByTranslation(bounds.center)
         }
     }
-    val top = when (piece.id) {
+    val top = when (piece.modelId) {
         "coffee-table" -> .412f
         "dining-table" -> .785f
         else -> null
@@ -128,7 +130,7 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
         }
         outline = rim
         fun visit(part: Entity) {
-            if (part.getName() == "navigationGlow") return
+            if (part.getName() == "navigationGlow" || part.getName() == "mountedPrint") return
             part.getChildren().forEach(::visit)
             val source = part.components[ModelComponent::class.java] ?: return
             val mesh = source.mesh ?: return
@@ -171,11 +173,35 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
     fun close() { show(null) }
 }
 
+// Dimensions of the exposed canvas and its local front face in each shop GLB.
+private fun frameOpening(frame: Furnishing): Vector3 = when (frame.modelId) {
+    "petite_maple_frame" -> Vector3(.1915f, .2563f, .022f)
+    "gallery_oak_frame" -> Vector3(.3874f, .5026f, .022f)
+    "salon_gilt_frame" -> Vector3(.6912f, .5400f, .022f)
+    "ref02_02" -> Vector3(.48f, .86f, -.007f)
+    else -> error("Missing opening for ${frame.modelId}")
+}
+
+private fun mountedPrint(context: Context, holder: Entity, frame: Furnishing, art: Furnishing): RoomSign {
+    val opening = frameOpening(frame)
+    val image = BitmapFactory.decodeResource(context.resources, art.thumbnail)
+    val scale = minOf(opening.x / image.width, opening.y / image.height)
+    return RoomSign(holder, "mountedPrint", image.width * scale, image.height * scale).also {
+        it.entity.place(0f, 0f, opening.z)
+        it.show(art.modelId) { image }
+    }
+}
+
 /** Keep the same independent transforms and action targets when the baked daylight shell is replaced. */
-internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialViewContent, state:RoomFurnishing,
+internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, content:SpatialViewContent, state:RoomFurnishing,
                                   record: RoomRecordPlayer, bounds: MutableMap<String,DecorBounds>,
                                   hovered: () -> String?, focused: () -> String?, externalModel: (String) -> Entity?, eye: () -> Vector3?, discoverable: (String) -> Boolean, choose:(String)->Boolean) {
     val models=mutableMapOf<String,Entity>();shell.allNamedGroups(models)
+    val prints = mutableMapOf<String, Pair<String, RoomSign>>()
+    // Only authored children form a copy. Interaction targets belong to their individual holders.
+    val loftVisuals = models.mapValues { (_, holder) -> holder.getChildren().filterNot {
+        it.getName().startsWith("decor:") || it.getName() == "navigationGlow"
+    }.toList() }
     val loose=mutableListOf<Entity>()
     val targets=mutableListOf<Entity>()
     val last=mutableMapOf<String,DecorPose>()
@@ -238,7 +264,21 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
                 if(id=="machine") continue
                 val piece=state.pieces.getValue(id)
                 val model=models[id] ?: if(piece.origin==null) {
-                    val payload=Entity.loadSuspend("asset://${piece.asset}")
+                    val original = loftVisuals[piece.modelId]
+                    val payload = if (original == null) Entity.loadSuspend("asset://${piece.asset}") else Entity().apply {
+                        components.set(TransformComponent())
+                        fun clearGlow(node: Entity) {
+                            for (child in node.getChildren().toList()) {
+                                if (child.getName() == "navigationGlow") child.releaseScene() else clearGlow(child)
+                            }
+                        }
+                        for (part in original) {
+                            part.clone(Entity.CloneOptions(true, true))?.let { child ->
+                                clearGlow(child)
+                                addChild(child)
+                            }
+                        }
+                    }
                     if (!shell.valid || !root.valid) { payload.releaseScene();return }
                     Entity().apply {
                         components.set(TransformComponent())
@@ -246,14 +286,25 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
                         root.addChild(this);loose.add(this);models[id]=this
                     }
                 } else continue
+                val artId = state.framedArtwork[id]
+                if (artId != null && prints[id]?.first != artId) {
+                    prints.remove(id)?.second?.close()
+                    prints[id] = artId to mountedPrint(context, model, piece, state.pieces.getValue(artId))
+                }
                 val p=state.visualPose(id)
                 if(last[id]!=p) {
                     model.place(p.at.x,p.at.y,p.at.z,yaw=p.yaw-piece.baseYaw)
+                    if (piece.wall && p.wallTurns != 0) {
+                        model.components[TransformComponent::class.java]?.setQuaternion(
+                            EulerAngles(0f,p.yaw,0f).toQuat() * EulerAngles(0f,0f,90f*p.wallTurns).toQuat() *
+                                EulerAngles(0f,-piece.baseYaw,0f).toQuat())
+                    }
                     last[id]=p
                 }
                 val shouldShow=state.visibleAtAim(id)
                 if(visibility[id]!=shouldShow) { model.enabled=shouldShow;visibility[id]=shouldShow }
             }
+            for (id in prints.keys - active) prints.remove(id)?.second?.close()
             for ((id,model) in models) if(id !in active && visibility[id]!=false) {model.enabled=false;visibility[id]=false}
             val focus = focused()
             val selected = focus?.let { models[it] ?: externalModel(it) }
@@ -283,6 +334,7 @@ internal suspend fun decorateRoom(shell:Entity, root:Entity, content:SpatialView
         restoreHover()
         glow.close()
         destinationGlows.values.forEach { it.close() }
+        prints.values.forEach { it.second.close() }
         bounds.clear()
         targets.forEach { it.releaseScene() }
         loose.forEach { it.releaseScene() }

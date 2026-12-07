@@ -7,6 +7,7 @@ import random
 import struct
 from PIL import Image, ImageDraw, ImageFilter
 from skyline_textures import water_image
+from refresh_bay import coast_light
 
 ASSETS = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
 PHASES = {
@@ -81,14 +82,18 @@ def write_look(source, bin_length, phase, cloudy):
     extra = bytearray()
     def texture(mat, image):
         data = BytesIO()
-        image.save(data,format='PNG')
+        water = mat['name'] == 'SF bay water'
+        if water:
+            image.save(data, 'JPEG', quality=94, subsampling=0)
+        else:
+            image.save(data, 'PNG')
         raw=data.getvalue()
         view = len(doc['bufferViews'])
         doc['bufferViews'].append({'buffer':0,'byteOffset':bin_length+len(extra),'byteLength':len(raw)})
         extra.extend(raw)
         extra.extend(bytes(-len(extra)%4))
         i = len(doc['images'])
-        doc['images'].append({'name':mat['name']+' '+phase,'bufferView':view,'mimeType':'image/png'})
+        doc['images'].append({'name':mat['name']+' '+phase,'bufferView':view,'mimeType':'image/jpeg' if water else 'image/png'})
         t = len(doc['textures'])
         doc['textures'].append({'source':i,'sampler':0})
         mat['emissiveTexture']={'index':t}
@@ -98,7 +103,7 @@ def write_look(source, bin_length, phase, cloudy):
         if name == 'Evening sky':
             texture(mat, sky_texture(phase, cloudy))
         elif name == 'SF bay water':
-            texture(mat, water_image(phase))
+            texture(mat, water_image(phase, cloudy))
         elif name.startswith('SF '):
             colors = {
                 'SF bridge steel': ('9CAEB9','2C3B4C'), 'SF bridge cables': ('B4C6CC','65829B'),
@@ -122,6 +127,9 @@ def write_look(source, bin_length, phase, cloudy):
         elif name == 'Zinc roof' and phase=='night':
             mat['emissiveFactor']=[.012,.017,.028]
             mat['pbrMetallicRoughness']['baseColorFactor']=[.045,.057,.075,1]
+    if any('COLOR_0' in p['attributes'] and doc['materials'][p['material']]['name'] == 'SF island'
+           for mesh in doc['meshes'] for p in mesh['primitives']):
+        coast_light(doc, phase, cloudy)
     doc['buffers'][0]['byteLength'] = bin_length + len(extra)
     header = json.dumps(doc,separators=(',',':')).encode()
     header += b' ' * (-len(header)%4)

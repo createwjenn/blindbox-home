@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 internal const val MENU_CLOSE_SIZE = 64
@@ -62,14 +65,16 @@ internal data class DecorBounds(val center: RoomSpot, val half: RoomSpot) {
         val at = RoomSpot(pose.at.x+cx, pose.at.y+center.y, pose.at.z+cz)
         val from = FloorPoint(eye.x,eye.z)
         val facing = if (wall) pose.yaw else Math.toDegrees(atan2(eye.x-at.x, eye.z-at.z).toDouble()).toFloat()
-        for (offset in listOf(0f, 20f, -20f, 45f, -45f, 70f, -70f, 95f, -95f, 135f, -135f, 180f)) {
-            if (wall && abs(offset)>45f) continue
+        val offsets = if (wall) listOf(0f, 15f, -15f, 30f, -30f, 45f, -45f)
+            else listOf(0f, 20f, -20f, 45f, -45f, 70f, -70f, 95f, -95f, 135f, -135f, 180f)
+        for (setback in if (wall) listOf(0f,.30f,.60f) else listOf(0f)) for (offset in offsets) {
             val yaw = facing+offset
             val (s,c) = rotY(0f,1f,yaw-rotation)
             val width = abs(c)*half.x+abs(s)*half.z
             val depth = abs(s)*half.x+abs(c)*half.z
             // Fit both edges and the top/bottom inside a comfortable central viewing angle.
-            val radius = depth+maxOf(1.12f, (width+.46f)*1.28f, (abs(eye.y-at.y)+half.y)*1.55f)
+            val fit = depth+maxOf(1.12f, (width+.46f)*1.28f, (abs(eye.y-at.y)+half.y)*1.55f)
+            val radius = if (wall) maxOf(fit, ART_VIEW_DISTANCE) + setback else fit
             val (dx,dz) = rotY(0f,radius,yaw)
             val to = FloorPoint(at.x+dx,at.z+dz)
             if (RoomFloor.isWalkable(to) && visibleFrom(to,at) &&
@@ -78,6 +83,33 @@ internal data class DecorBounds(val center: RoomSpot, val half: RoomSpot) {
         }
         return null
     }
+}
+
+private const val ART_VIEW_DISTANCE = 2.5f
+internal const val ART_PICKER_WIDTH = 1.10f
+internal data class ArtPickerPlacement(val view: LoftView, val width: Float)
+
+/** Pick a stationary, room-space position. Test the cone occupied by the whole card,
+ * including its close button, so an oblique wall or shelf cannot slice off a column. */
+internal fun artPickerPlacement(eye: RoomSpot, frame: DecorPose, blockers: List<HudOccluder>): ArtPickerPlacement {
+    val origin = Vector3(eye.x, eye.y, eye.z)
+    val dx = eye.x - frame.at.x
+    val dz = eye.z - frame.at.z
+    val facing = if (hypot(dx, dz) > .01f) Math.toDegrees(atan2(dx, dz).toDouble()).toFloat() else frame.yaw
+    val distance = 1.65f
+    var best: ArtPickerPlacement? = null
+    for (angle in listOf(0f, 20f, -20f, 40f, -40f, 65f, -65f, 90f, -90f, 115f, -115f, 140f, -140f, 180f)) {
+        val yaw = facing + angle
+        val (x, z) = rotY(0f, -distance, yaw)
+        val end = Vector3(eye.x+x, eye.y-.09f, eye.z+z)
+        val limit = blockers.minOfOrNull { it.entry(origin, end, .72f) } ?: 1f
+        val scale = if (limit >= 1f) 1f else (limit*.94f).coerceAtLeast(.03f)
+        val candidate = ArtPickerPlacement(LoftView(eye.x+x*scale, eye.y-.09f*scale, eye.z+z*scale, yaw),
+            ART_PICKER_WIDTH*scale)
+        if (scale == 1f) return candidate
+        if (best == null || candidate.width > best.width) best = candidate
+    }
+    return requireNotNull(best)
 }
 
 internal const val DECOR_MENU_WIDTH = .48f
@@ -119,4 +151,45 @@ internal fun decorMenuView(eye: RoomSpot, center: RoomSpot, half: RoomSpot, rota
     val y = if (above) maxOf(defaultY, eye.y + radius * top + .32f) else defaultY
     val yaw = Math.toDegrees(atan2(eye.x-x,eye.z-z).toDouble()).toFloat()
     return LoftView(x,y,z,yaw)
+}
+
+
+internal const val ROTATION_BUTTON_DP = 80
+internal const val ROTATION_BUTTON_METRES = .26f
+
+@Composable
+internal fun FurnitureRotationButton(side: Int, onClick: () -> Unit) {
+    val direction = if (side < 0) "left" else "right"
+    Button(onClick=onClick, shape=CircleShape, contentPadding=PaddingValues(0.dp),
+        modifier=Modifier.size(ROTATION_BUTTON_DP.dp).spatialHoverEffect()
+            .semantics { contentDescription = "Rotate furniture $direction 90 degrees" }) {
+        Canvas(Modifier.size(44.dp)) {
+            val tip = Offset(center.x+side*size.width*.40f,center.y)
+            val baseX = center.x+side*size.width*.06f
+            val stroke = size.width*.105f
+            drawLine(Color.White,Offset(center.x-side*size.width*.40f,center.y),tip,stroke,StrokeCap.Round)
+            drawLine(Color.White,Offset(baseX,center.y-size.height*.32f),tip,stroke,StrokeCap.Round)
+            drawLine(Color.White,Offset(baseX,center.y+size.height*.32f),tip,stroke,StrokeCap.Round)
+        }
+    }
+}
+
+/** Screen-left and screen-right projected extents of the oriented piece, in room coordinates. */
+internal fun rotationButtonSpot(item: Furnishing, pose: DecorPose, viewerYaw: Float, side: Int): RoomSpot {
+    val angle = Math.toRadians((viewerYaw-pose.yaw).toDouble())
+    val halfSpan = (abs(cos(angle)).toFloat()*pose.wallWidth(item) + abs(sin(angle)).toFloat()*item.depth)/2
+    val radius = ROTATION_BUTTON_METRES/2
+    val (dx,dz) = rotY(side*(halfSpan+radius+.055f), if (item.wall) .16f else .04f,viewerYaw)
+    val y = pose.at.y + if (item.wall) 0f else item.height/2
+    return RoomSpot(pose.at.x+dx,max(y,radius+.025f),pose.at.z+dz)
+}
+
+/** Keep the placement action above low pieces and clear of the wall or the preview's front face. */
+internal fun placementButtonSpot(item: Furnishing, pose: DecorPose, viewerYaw: Float): RoomSpot {
+    val angle = Math.toRadians((viewerYaw - pose.yaw).toDouble())
+    val front = if (item.wall) .15f else
+        (abs(sin(angle)).toFloat() * item.width + abs(cos(angle)).toFloat() * item.depth) / 2 + .09f
+    val (dx, dz) = rotY(0f, front, viewerYaw)
+    val rise = if (item.wall) .15f else (item.height + .14f).coerceIn(.38f, 1.45f)
+    return RoomSpot(pose.at.x + dx, pose.at.y + rise, pose.at.z + dz)
 }
