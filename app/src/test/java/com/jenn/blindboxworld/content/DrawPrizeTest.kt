@@ -1,6 +1,10 @@
 package com.jenn.blindboxworld.content
 
+import com.google.gson.JsonParser
 import com.jenn.blindboxworld.BuildConfig
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,6 +14,35 @@ class DrawPrizeTest {
     @Test fun onlyTheSeparateWorldTestAppStartsWithEveryCharacter() {
         assertEquals(BuildConfig.APPLICATION_ID == "com.jenn.blindboxworld.worldtest",
             BuildConfig.ALL_CHARACTERS_AVAILABLE)
+    }
+
+    @Test fun everyAccessoryClearsItsReceiptIncludingNearEdgesAndDanglingParts() {
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).first { it.isDirectory }
+        for (item in ACCESSORIES) {
+            val data = File(assets, item.modelPath).readBytes()
+            val length = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
+            val glb = JsonParser.parseString(String(data, 20, length, Charsets.UTF_8)).asJsonObject
+            // All current wearable meshes are exported in a single, untransformed node.
+            val node = glb.getAsJsonArray("nodes").single().asJsonObject
+            assertTrue(item.id, node.keySet().all { it == "name" || it == "mesh" })
+            val mesh = glb.getAsJsonArray("meshes")[node["mesh"].asInt].asJsonObject
+            val positions = mesh.getAsJsonArray("primitives").map {
+                val index = it.asJsonObject.getAsJsonObject("attributes")["POSITION"].asInt
+                glb.getAsJsonArray("accessors")[index].asJsonObject
+            }
+            fun extent(axis: Int) = positions.maxOf { it.getAsJsonArray("max")[axis].asFloat } -
+                positions.minOf { it.getAsJsonArray("min")[axis].asFloat }
+            with(AccessoryReveal) {
+                val scale = scale(extent(1))
+                val bottom = CENTER_Y - extent(1) * scale / 2
+                val front = CENTER_Z + extent(2) * scale / 2
+                val label = labelY(bottom, front)
+                val labelTop = label + LABEL_HEIGHT / 2
+                val projectedBottom = bottom * (STAGE_DISTANCE - LABEL_Z) / (STAGE_DISTANCE - front)
+                assertTrue(item.id, projectedBottom - labelTop >= .1199f)
+                assertTrue(item.id, label - LABEL_HEIGHT / 2 >= -.55f)
+            }
+        }
     }
 
     @Test fun onlyPreviouslyCollectedFiguresTurnIntoCoins() {

@@ -34,10 +34,28 @@ internal suspend fun preparePrizePackage(holder: Entity, prize: DrawPrize): Priz
     }
 }
 
+internal object AccessoryReveal {
+    const val STAGE_DISTANCE = 1.30f
+    const val CENTER_Y = .065f
+    const val CENTER_Z = .10f
+    const val LABEL_Z = .08f
+    const val LABEL_HEIGHT = .16f
+    const val GAP = .12f
+
+    // Accessories use their attachment points as pivots. Fit even a long dangling chain.
+    fun scale(height: Float) = minOf(.53f, .52f / height)
+
+    fun labelY(bottom: Float, front: Float): Float {
+        // The object's near edge projects lower than its pivot on the label plane.
+        val projected = minOf(0f, bottom) * (STAGE_DISTANCE - LABEL_Z) / (STAGE_DISTANCE - front)
+        return minOf(-.28f, projected - GAP - LABEL_HEIGHT * .5f)
+    }
+}
+
 /** A head-aligned little stage, independent of the room and its blurred background. */
 internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: PrizePackage, reward: Entity,
                                   sfx: Sfx, pulse: () -> Unit, alreadyOwned: Boolean, afterReveal: suspend (Entity,Entity) -> Unit) {
-    val stage = Entity().apply { components.set(TransformComponent()); place(0f, 0f, -1.30f) }
+    val stage = Entity().apply { components.set(TransformComponent()); place(0f, 0f, -AccessoryReveal.STAGE_DISTANCE) }
     val packaging = prepared.body
     val pieces = prepared.pieces
     head.addChild(stage)
@@ -55,6 +73,9 @@ internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: Priz
         packaging.enabled = true
         reward.enabled = false
         stage.addChild(reward)
+        val accessory = if (box) null else reward.getVisualBounds(reward, recursive = true, enabledOnly = false)
+        val rewardScale = accessory?.let { AccessoryReveal.scale(it.size.y) } ?: .53f
+        val center = accessory?.center ?: Vector3.ZERO
         sfx.play(packaging, "charge_hum", .85f)
         tween(.52f) { t ->
             packaging.place(0f, centreY, 0f, scale, roll = sin(t * 48f) * 3f * t)
@@ -79,8 +100,10 @@ internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: Priz
             if (t > .22f) {
                 val reveal = easeOut(((t - .22f) / .78f).coerceIn(0f, 1f))
                 reward.enabled = true
-                val foot = if (box) -.26f else 0f
-                reward.place(0f, foot - .04f * (1f-reveal), .10f, .53f * reveal.coerceAtLeast(.001f), yaw = 25f * (1f-reveal))
+                val size = rewardScale * reveal.coerceAtLeast(.001f)
+                val y = if (box) -.26f else AccessoryReveal.CENTER_Y * reveal
+                reward.place(-center.x * size, y - center.y * size - .04f * (1f-reveal),
+                    AccessoryReveal.CENTER_Z - center.z * size, size, yaw = 25f * (1f-reveal))
             }
             packaging.setOpacity(((1f-t)/.40f).coerceIn(0f, 1f))
         }
@@ -89,9 +112,11 @@ internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: Priz
         pulse()
         if (prize is DrawPrize.Wearable) {
             val message = if (alreadyOwned) "Already in your accessory library" else "Added to your accessory library"
-            val sign = RoomSign(stage, "accessoryReceipt", .91f, .16f)
+            val bounds = reward.getVisualBounds(stage, recursive = true, enabledOnly = true)
+            val labelY = AccessoryReveal.labelY(bounds.min.y, bounds.max.z)
+            val sign = RoomSign(stage, "accessoryReceipt", .91f, AccessoryReveal.LABEL_HEIGHT)
             try {
-                sign.entity.place(0f, -.31f, .08f)
+                sign.entity.place(0f, labelY, AccessoryReveal.LABEL_Z)
                 sign.entity.components.set(com.pico.spatial.core.ecs.AccessibilityComponent(prize.item.name, message)
                     .apply { isAccessibilityElement = true })
                 sign.show(message) { accessoryReceiptImage(prize.item.name, message) }

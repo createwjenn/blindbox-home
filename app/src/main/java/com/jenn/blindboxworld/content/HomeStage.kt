@@ -538,6 +538,20 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         }
     }
 
+    fun openObjectActions(id: String) {
+        discovery.visit(id)
+        if (id.startsWith("placed:")) {
+            inspecting = id.substringAfter(':')
+        } else if (id == "machine") {
+            furnishing.selected = null
+            room = Room.MACHINE
+            spawnCoin()
+        } else {
+            if (room == Room.MACHINE) room = Room.PLINTH
+            furnishing.selected = id
+        }
+    }
+
     suspend fun openingSequence(prize: DrawPrize) {
         val box = refs.box ?: return
         if (refs.root == null) return
@@ -600,6 +614,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         }
         figure = (prize as DrawPrize.Figure).id
         displayFigure(fig, prize.id)
+        // The vitrine has closed. Give the stand the same menu and input ownership
+        // as a normal arrival, without starting another camera move.
+        openObjectActions("stand")
         step = Step.COIN
         room = Room.REVEAL
     }
@@ -826,20 +843,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         // destination must also wait for the arrival callback to open its menu.
         fun canNavigate() = !entry.active && scene == Scene.HOME && freeRoom() && !holdingUi && !refs.coinDrag
         fun canChooseDestination() = canNavigate() && pendingDecor == null && !roomMotion.routeActive
-
-        fun openObjectActions(id: String) {
-            discovery.visit(id)
-            if (id.startsWith("placed:")) {
-                inspecting = id.substringAfter(':')
-            } else if (id == "machine") {
-                furnishing.selected = null
-                room = Room.MACHINE
-                spawnCoin()
-            } else {
-                if (room == Room.MACHINE) room = Room.PLINTH
-                furnishing.selected = id
-            }
-        }
 
         var previewTravel by remember { mutableStateOf(false) }
         var replacementHint by remember { mutableStateOf<String?>(null) }
