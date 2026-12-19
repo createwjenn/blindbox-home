@@ -115,6 +115,13 @@ internal fun roomButtonImage(label: String) = signBitmap(640,152) { p ->
     line(label,30f,610f,74f,79f,Color.WHITE,p,bold=true,centered=true)
 }
 
+internal fun accessoryReceiptImage(item: String, message: String) = signBitmap(1024,180) { p ->
+    p.color = Color.argb(236, 38, 33, 31)
+    drawRoundRect(0f,0f,1024f,180f,46f,46f,p)
+    line(item,32f,992f,52f,60f,Color.rgb(255,216,133),p,bold=true,centered=true)
+    line(message,32f,992f,124f,49f,Color.WHITE,p,centered=true)
+}
+
 internal fun bankImage(context: Context, coins: Int) = signBitmap(432,144) { p ->
     p.color = Color.rgb(48,40,35)
     drawRoundRect(0f,0f,432f,144f,72f,72f,p)

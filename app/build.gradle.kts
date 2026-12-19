@@ -24,11 +24,10 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            buildConfigField("boolean", "ALL_CHARACTERS_AVAILABLE", "true")
-        }
         create("worldTest") {
             initWith(getByName("debug"))
+            // Only the isolated test icon gets the all-characters preview.
+            buildConfigField("boolean", "ALL_CHARACTERS_AVAILABLE", "true")
             matchingFallbacks += "debug"
             applicationIdSuffix = ".worldtest"
         }

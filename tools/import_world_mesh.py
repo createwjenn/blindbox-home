@@ -19,6 +19,10 @@ MESH_FOLDERS = {
 
 
 def export(source, world="strawberlina", panorama=None):
+    if world == "strawberlina":
+        from dream_orchard import build
+        name = "Strawberry Dream House" if source.stem == "dream-house" else source.stem.removesuffix("_texture_mesh")
+        return build(ASSETS / "worlds" / world, panorama or source.with_name(name + "_pano.png"))
     if world == "secret-capybara-toilet":
         from tempfile import TemporaryDirectory
         from garden_koi import clean_panorama
@@ -91,18 +95,6 @@ def export_mesh(source, world, panorama):
                                           extra_faces=raster_visible_faces(capture, indices))
         indices = indices[~painted]
         atlas = pad_unpainted(atlas)
-    elif world == "strawberlina":
-        from repair_dream_house import repair_surface
-        from refine_dream_house import project_panorama
-        from dream_castle import build_castle, replaceable_faces
-        if panorama is None:
-            panorama = source.with_name(source.stem.removesuffix('_texture_mesh') + '_pano.png')
-        pano = panorama.read_bytes()
-        pos, normals, uv, indices, atlas = repair_surface(pos, normals, uv, indices, atlas)
-        indices = indices[~replaceable_faces(pos, indices)]
-        build_castle(folder, panorama)
-        pos, visible = project_panorama(pos, indices, normals, pano, folder, doc, primitive)
-        indices = indices[~visible]
     elif world == "niu-lai":
         from valley_bank import restore_lake_ledge
         from garden_pond_panorama import export_panorama_texture
@@ -211,11 +203,10 @@ def export_mesh(source, world, panorama):
     page = regions[:, 1] * 4 + regions[:, 0]
     # A cleaned valley can leave entire atlas pages empty. Split the busiest
     # remaining page along U to keep all sixteen headset uploads useful.
-    if world != "strawberlina":
-        for empty in np.flatnonzero(np.bincount(page, minlength=16) == 0):
-            group = np.flatnonzero(page == np.bincount(page).argmax())
-            order = np.argsort(uv[indices[group], 0].mean(axis=1))
-            page[group[order[len(order)//2:]]] = empty
+    for empty in np.flatnonzero(np.bincount(page, minlength=16) == 0):
+        group = np.flatnonzero(page == np.bincount(page).argmax())
+        order = np.argsort(uv[indices[group], 0].mean(axis=1))
+        page[group[order[len(order)//2:]]] = empty
     total = 0
     for tile in range(16):
         triangles = indices[page == tile]

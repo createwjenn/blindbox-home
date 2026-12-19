@@ -156,8 +156,9 @@ def wind_texture(path):
 
 if __name__ == '__main__':
     wind_texture(WORLDS / 'coastal-ripples.png')
-    for world in ('strawberlina','bananito'):
-        folder=WORLDS/world
-        xyz,rgb=samples(folder)
-        ground(folder,xyz)
-        ocean(folder,xyz,rgb)
+    from dream_landscape import write_course
+    write_course(WORLDS / 'strawberlina')
+    folder = WORLDS / 'bananito'
+    xyz,rgb=samples(folder)
+    ground(folder,xyz)
+    ocean(folder,xyz,rgb)

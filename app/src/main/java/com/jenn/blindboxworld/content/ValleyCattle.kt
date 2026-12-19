@@ -48,7 +48,7 @@ internal class ValleyCattle private constructor(private val models: List<Entity>
     }
 
     suspend fun animate(world: Entity, water: ValleyLake) {
-        val positions = water.positions
+        val positions = water.surfaceForCattle()
         fun nearest(x: Float, z: Float): Int =
             3 * (0 until positions.size / 3).minBy { i ->
                 val dx = positions[3*i]-x

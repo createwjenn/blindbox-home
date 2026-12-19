@@ -39,7 +39,6 @@ internal class NavigationKeys {
         }
         when (code) {
             KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
             else -> return false
         }
@@ -67,7 +66,6 @@ internal class NavigationKeys {
             x = active(KeyEvent.KEYCODE_D) - active(KeyEvent.KEYCODE_A),
             forward = active(KeyEvent.KEYCODE_W) - active(KeyEvent.KEYCODE_S),
             pan = active(KeyEvent.KEYCODE_DPAD_RIGHT) - active(KeyEvent.KEYCODE_DPAD_LEFT),
-            tilt = active(KeyEvent.KEYCODE_DPAD_UP) - active(KeyEvent.KEYCODE_DPAD_DOWN),
         )
         pressedSinceSample.clear()
         return axes

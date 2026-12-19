@@ -17,15 +17,16 @@ class ShopReturnPlacementTest {
         }
     }
 
-    @Test fun placeButtonIsInFrontOfARotatedPieceAndInsideTheRoomForAWallPrint() {
+    @Test fun previewFitsARotatedSofaAndViewsAWallPrintFromInsideTheRoom() {
         val sofa = loftPieces.first { it.id == "sofa" }
         val pose = DecorPose(RoomSpot(0f, 0f, 0f), 90f)
-        val button = placementButtonSpot(sofa, pose, 0f)
-        assertTrue(button.z > sofa.width / 2)
-        assertTrue(button.y > sofa.height)
+        val eye = RoomSpot(0f,1.55f,3.6f)
+        val view = requireNotNull(placementView(sofa,pose,eye,emptyList()))
+        assertTrue(hypot(view.x,view.z) > sofa.width/2)
         val print = loftPieces.first { it.id == "slop-print" }
         val wall = DecorPose(requireNotNull(print.origin), print.baseYaw)
-        val action = placementButtonSpot(print, wall, 0f)
-        assertTrue(action.z > wall.at.z + print.depth / 2)
+        val art = requireNotNull(placementView(print,wall,eye,emptyList()))
+        assertTrue(art.z > wall.at.z + 1.5f)
+        assertTrue(RoomFloor.isWalkable(FloorPoint(art.x,art.z)))
     }
 }

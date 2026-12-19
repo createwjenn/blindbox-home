@@ -163,7 +163,7 @@ private fun AccessoryTile(item: Accessory, unlocked: Boolean, wearing: Boolean, 
 @Composable
 private fun LibraryButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
                           primary: Boolean = false, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.height(44.dp),
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.height(44.dp).then(if (enabled) Modifier.spatialHoverEffect() else Modifier),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) Cream else collectionTile,

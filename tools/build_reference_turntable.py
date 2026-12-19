@@ -93,6 +93,28 @@ lidpart('Clear cover front',(.452,.034,.0025),(0,.017,.342),clear)
 for xx in [-.226,.226]:lidpart('Lid edge '+str(xx),(.0015,.0015,.343),(xx,.035,.171),edge)
 lidpart('Lid front edge',(.452,.0015,.0015),(0,.035,.342),edge)
 for xx in [-.16,.16]:box('Rear hinge '+str(xx),(.035,.018,.019),(xx,.068,-.164),metal)
+# Bake static parts sharing a material into one draw, preserving the original UVs.
+# Keep the spinning vinyl and the label subtree in their authored local spaces.
+groups = {}
+for node in list(scene.graph.nodes_geometry):
+    if node in {"Amber vinyl", "Ivory limewash"} or node.startswith("Label print "):
+        continue
+    transform, name = scene.graph[node]
+    mesh = scene.geometry[name]
+    material = mesh.visual.material
+    groups.setdefault(material.name, []).append((mesh, transform, name))
+for parts in groups.values():
+    if len(parts) == 1:
+        continue
+    material = parts[0][0].visual.material
+    uv = np.concatenate([mesh.visual.uv for mesh, _, _ in parts])
+    combined = trimesh.util.concatenate([mesh.copy().apply_transform(t) for mesh, t, _ in parts])
+    combined.visual = trimesh.visual.TextureVisuals(uv=uv, material=material)
+    for _, _, name in parts:
+        scene.delete_geometry(name)
+        scene.graph.transforms.remove_node(name)
+    scene.add_geometry(combined, node_name=material.name, geom_name=material.name)
+
 # Match the room's baked/unlit pipeline for warm surfaces; keep metal physically shaded.
 import json,struct
 raw=scene.export(file_type='glb');n=struct.unpack_from('<I',raw,12)[0]

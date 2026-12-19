@@ -16,8 +16,6 @@ internal class RoomRecordPlayer(private val context: Context) {
     private var equalizer: Equalizer? = null
     var isPlaying by mutableStateOf(false)
         private set
-    var hasStarted by mutableStateOf(false)
-        private set
 
     fun toggle() {
         if (isPlaying) { pause(); return }
@@ -43,7 +41,6 @@ internal class RoomRecordPlayer(private val context: Context) {
         }
         turntable.start()
         isPlaying = true
-        hasStarted = true
     }
 
     fun pause() {
@@ -57,7 +54,6 @@ internal class RoomRecordPlayer(private val context: Context) {
         player?.release()
         player = null
         isPlaying = false
-        hasStarted = false
     }
 }
 

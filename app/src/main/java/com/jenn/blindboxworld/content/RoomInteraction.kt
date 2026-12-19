@@ -28,7 +28,7 @@ internal const val MENU_CLOSE_GAP = 12
 internal fun RoomMenuClose(close: () -> Unit) {
     Button(onClick=close, shape=CircleShape, contentPadding=PaddingValues(0.dp),
         modifier=Modifier.padding(bottom=MENU_CLOSE_GAP.dp).size(MENU_CLOSE_SIZE.dp).spatialHoverEffect()
-            .semantics { contentDescription="Close menu and step back" }) { Image(painterResource(R.drawable.room_close), null, Modifier.size(28.dp)) }
+            .semantics { contentDescription = "Close menu and step back" }) { Image(painterResource(R.drawable.room_close), null, Modifier.size(28.dp)) }
 }
 
 @Composable
@@ -83,6 +83,46 @@ internal data class DecorBounds(val center: RoomSpot, val half: RoomSpot) {
         }
         return null
     }
+}
+
+/** Find a clear, level view of the selected frame. Fade travel needs a safe landing,
+ * even when a path from the previous view would run through the item being moved. */
+internal fun placementView(item: Furnishing, pose: DecorPose, eye: RoomSpot,
+                           blockers: List<HudOccluder>): LoftView? {
+    val box = placementVolume(item, pose)
+    val center = Vector3(box.x, box.y, box.z)
+    val facing = if (item.wall) pose.yaw else
+        Math.toDegrees(atan2(eye.x-box.x, eye.z-box.z).toDouble()).toFloat()
+    var best: LoftView? = null
+    var bestScore = Float.POSITIVE_INFINITY
+    // Keep the full frame between the rotate button and the option card when space permits.
+    for (i in 0..(if (item.wall) 6 else 24)) {
+        val offset = (if (i % 2 == 0) -1 else 1) * ((i+1)/2) * 15f
+        val yaw = facing + offset
+        val (s,c) = rotY(0f,1f,yaw-pose.yaw)
+        val width = (abs(c)*pose.wallWidth(item) + abs(s)*item.depth)/2
+        val depth = (abs(s)*pose.wallWidth(item) + abs(c)*item.depth)/2
+        val fit = depth + maxOf(if (item.wall) 2.45f else 1.7f, (width*6.1f).coerceAtMost(5.5f), (abs(eye.y-box.y)+box.h)*1.95f)
+        for (delta in listOf(0f,.45f,-.40f,.90f,-.85f,-1.35f,-1.90f,-2.50f,-3.20f,-4f)) {
+            val distance = fit+delta
+            if (distance < depth+1.05f) continue
+            val (dx,dz) = rotY(0f,distance,yaw)
+            val at = FloorPoint(box.x+dx,box.z+dz)
+            if (!RoomFloor.isWalkable(at)) continue
+            val origin = Vector3(at.x,eye.y,at.z)
+            // Allow a backing wall, a support or a rug at the very end of the ray.
+            val clear = blockers.minOfOrNull { it.entry(origin,center,0f) } ?: 1f
+            if (clear < .03f) continue
+            val score = abs(offset)/180f + abs(delta)*(if (delta<0) 1.2f else .35f) +
+                (if (clear < .94f) 10f*(1f-clear)+4f else 0f)
+            if (score < bestScore) {
+                best = LoftView(at.x,eye.y,at.z,yaw)
+                if (score == 0f) return best
+                bestScore = score
+            }
+        }
+    }
+    return best
 }
 
 private const val ART_VIEW_DISTANCE = 2.5f
@@ -155,41 +195,22 @@ internal fun decorMenuView(eye: RoomSpot, center: RoomSpot, half: RoomSpot, rota
 
 
 internal const val ROTATION_BUTTON_DP = 80
-internal const val ROTATION_BUTTON_METRES = .26f
+internal const val ROTATION_BUTTON_METRES = .225f
 
 @Composable
-internal fun FurnitureRotationButton(side: Int, onClick: () -> Unit) {
-    val direction = if (side < 0) "left" else "right"
+internal fun FurnitureRotationButton(onClick: () -> Unit) {
     Button(onClick=onClick, shape=CircleShape, contentPadding=PaddingValues(0.dp),
         modifier=Modifier.size(ROTATION_BUTTON_DP.dp).spatialHoverEffect()
-            .semantics { contentDescription = "Rotate furniture $direction 90 degrees" }) {
+            .semantics { contentDescription = "Rotate furniture left 90 degrees" }) {
         Canvas(Modifier.size(44.dp)) {
-            val tip = Offset(center.x+side*size.width*.40f,center.y)
-            val baseX = center.x+side*size.width*.06f
-            val stroke = size.width*.105f
-            drawLine(Color.White,Offset(center.x-side*size.width*.40f,center.y),tip,stroke,StrokeCap.Round)
-            drawLine(Color.White,Offset(baseX,center.y-size.height*.32f),tip,stroke,StrokeCap.Round)
-            drawLine(Color.White,Offset(baseX,center.y+size.height*.32f),tip,stroke,StrokeCap.Round)
+            val w = size.width
+            val stroke = w * .092f
+            val tip = Offset(.15f*w,.41f*w)
+            drawArc(Color.White, 145f, -305f, false, Offset(.15f*w,.15f*w),
+                androidx.compose.ui.geometry.Size(.70f*w,.70f*w),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round))
+            drawLine(Color.White, Offset(.105f*w,.14f*w), tip, stroke, StrokeCap.Round)
+            drawLine(Color.White, Offset(.42f*w,.37f*w), tip, stroke, StrokeCap.Round)
         }
     }
-}
-
-/** Screen-left and screen-right projected extents of the oriented piece, in room coordinates. */
-internal fun rotationButtonSpot(item: Furnishing, pose: DecorPose, viewerYaw: Float, side: Int): RoomSpot {
-    val angle = Math.toRadians((viewerYaw-pose.yaw).toDouble())
-    val halfSpan = (abs(cos(angle)).toFloat()*pose.wallWidth(item) + abs(sin(angle)).toFloat()*item.depth)/2
-    val radius = ROTATION_BUTTON_METRES/2
-    val (dx,dz) = rotY(side*(halfSpan+radius+.055f), if (item.wall) .16f else .04f,viewerYaw)
-    val y = pose.at.y + if (item.wall) 0f else item.height/2
-    return RoomSpot(pose.at.x+dx,max(y,radius+.025f),pose.at.z+dz)
-}
-
-/** Keep the placement action above low pieces and clear of the wall or the preview's front face. */
-internal fun placementButtonSpot(item: Furnishing, pose: DecorPose, viewerYaw: Float): RoomSpot {
-    val angle = Math.toRadians((viewerYaw - pose.yaw).toDouble())
-    val front = if (item.wall) .15f else
-        (abs(sin(angle)).toFloat() * item.width + abs(cos(angle)).toFloat() * item.depth) / 2 + .09f
-    val (dx, dz) = rotY(0f, front, viewerYaw)
-    val rise = if (item.wall) .15f else (item.height + .14f).coerceIn(.38f, 1.45f)
-    return RoomSpot(pose.at.x + dx, pose.at.y + rise, pose.at.z + dz)
 }

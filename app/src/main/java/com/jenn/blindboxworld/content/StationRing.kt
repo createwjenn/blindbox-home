@@ -63,8 +63,9 @@ internal const val FLOOR_PANEL_METERS = 8f
 
 /** Forward compositor contacts to the same 3D hit test used by tracked pointers. */
 @Composable
-internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, gazeFloor: () -> FloorPoint?,
+internal fun WalkableFloorHover(allowWalk: () -> Boolean, hover: (FloorPoint?, Boolean) -> Unit, gazeFloor: () -> FloorPoint?,
                                hold: (FloorPoint?) -> Unit, tap: (FloorPoint, FloorPoint?) -> Unit) {
+    val canWalk by rememberUpdatedState(allowWalk)
     val currentGazeFloor by rememberUpdatedState(gazeFloor)
     val onHover by rememberUpdatedState(hover)
     val onHold by rememberUpdatedState(hold)
@@ -86,6 +87,7 @@ internal fun WalkableFloorHover(hover: (FloorPoint?, Boolean) -> Unit, gazeFloor
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
+                if (!canWalk()) return@awaitEachGesture
                 val gazeAtPress = currentGazeFloor()
                 onHold(gazeAtPress)
                 down.consume()

@@ -161,7 +161,9 @@ class Model:
 
 
 def lounger(m):
-    m.origin = np.array([.62,-1.14,.218])
+    from dream_landscape import LOUNGER, ground, pathdata
+    x,z = LOUNGER
+    m.origin = np.array([x,ground(x,z),z])
     # Foot at the path, reclined head toward the water; both rails parallel the existing fence.
     m.frame = np.array([[.59,0,.8074],[0,1,0],[-.8074,0,.59]])
     wood,light,brass = map(color,('975B39','C99362','C39958'))
@@ -190,23 +192,27 @@ def lounger(m):
     for side in (-1,1):
         m.tube([[side*.079,.086,-.161],[side*.079,.086,.025]],.0015,piping,8)
         m.tube([base+side*.079*X+.005*above+t*along for t in (.005,.161)],.0015,piping,8)
-    # The capture merged the chair and its adjacent garden rail into the
-    # same ragged silhouette. Restore the rail in its original location.
+    # The short rail sits seaward of the path on the same terrace as the chair.
     m.frame = np.eye(3)
-    m.origin = np.array([.554,-1.144,-.077])
+    x,z = LOUNGER[0]-.188,LOUNGER[1]+.24
+    m.origin = np.array([x,ground(x,z),z])
     def rail(t):
-        return np.array([.179*t+.014*sin(pi*t),.09+.029*sin(t*pi*.8),.239*t])
-    for t in np.linspace(0,1,8):
+        point = np.array([.386*t,.121+.012*sin(t*pi),-.036*t+.008*sin(t*pi)])
+        assert pathdata(x+point[0],z+point[2])[0]>.42, "Rail crosses the paving"
+        return point
+    for t in np.linspace(0,1,4):
         end=rail(t)
         bottom=end.copy()
-        bottom[1]=-.007
+        bottom[1]=ground(x+end[0],z+end[2])-m.origin[1]-.009
         m.tube([bottom,end],.0053 if t in (0,1) else .0037,light)
     m.tube([rail(t) for t in np.linspace(0,1,17)],.006,wood)
 
 
 
 def cliff_flowers(m):
-    m.origin=np.array([.105,-1.075,.652])
+    from dream_landscape import BOUQUET, ground
+    x,z = BOUQUET
+    m.origin=np.array([x,ground(x,z),z])
     m.frame=np.eye(3)
     stem,leaf,vein,petal,rose,pollen = map(color,('486538','548449','93AB68','FFDBE2','DC889E','F7BD58'))
     for i in range(12):

@@ -22,10 +22,18 @@ internal class WorldRouteReplay(private val terrain: WorldTerrain) {
     var done = false
         private set
     fun advance(walker: WorldWalker, seconds: Float, caught: (Int) -> Unit) {
-        if (done) return
+        var remainingTime = seconds.coerceIn(0f, .25f)
+        // A waypoint is not a pause. Consume only the time needed to reach it,
+        // then spend the rest of this frame on the next segment, as TapRoute does.
+        while (remainingTime > 0f && !done) {
+            remainingTime -= step(walker, remainingTime, caught)
+        }
+    }
+
+    private fun step(walker: WorldWalker, seconds: Float, caught: (Int) -> Unit): Float {
         if (target < 0) {
             val remaining = terrain.pickupCells.filter { it !in visited }.toSet()
-            if (remaining.isEmpty()) { done = true; return }
+            if (remaining.isEmpty()) { done = true; return 0f }
             val prev = IntArray(terrain.cells.size) { -1 }
             val queue = ArrayDeque<Int>(); queue.add(walker.cellIndex); prev[walker.cellIndex] = walker.cellIndex
             var found = -1
@@ -49,10 +57,12 @@ internal class WorldRouteReplay(private val terrain: WorldTerrain) {
         if (length < .0001f) {
             path.removeFirst()
             if (path.isEmpty()) { visited.add(target); target = -1 }
+            return 0f
         } else {
             val strength = if (WorldVerification.walkFirst && visited.isEmpty()) .38f else 1f
             val dt = minOf(seconds, length*WORLD_SCALE/walker.pace(strength))
             walker.advance(dx/length,dz/length,strength,dt,0f,caught)
+            return dt
         }
     }
 }

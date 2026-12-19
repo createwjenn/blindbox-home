@@ -58,7 +58,7 @@ internal fun showroomDisplays(items: List<Furnishing>): List<ShopDisplay> {
 
 @Composable
 internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPointer, furnishing: RoomFurnishing, balance: Int,
-                                onLeave: () -> Unit, onChoose: (String, Boolean) -> Boolean) {
+                                unlockedAccessories: Set<String>, onLeave: () -> Unit, onChoose: (String, Boolean) -> Boolean) {
     var shopContent by remember { mutableStateOf<com.pico.spatial.core.container.SpatialViewContent?>(null) }
     var rootYaw by remember { mutableFloatStateOf(0f) }
     val context=LocalContext.current
@@ -99,6 +99,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
         }
     }
     val gazeFloor = remember { GroundHover() }
+    val panelInput = remember { PanelInput() }
     var pressedFloor by remember { mutableStateOf<GroundPress?>(null) }
     fun clearFloor(x: Float, z: Float) = x in -4.35f..5.25f && z in -7.1f..7.0f &&
         occupied.none { (a,b) -> x in (a.x-.22f)..(b.x+.22f) && z in (a.z-.22f)..(b.z+.22f) }
@@ -173,7 +174,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
         }
     }
     fun travel(x: Float,z: Float): Boolean {
-        if (!ready || busy || !clearFloor(x,z)) return false
+        if (!ready || busy || selected != null || catalogue || !clearFloor(x,z)) return false
         val r = root ?: return false
         val pose = hmd?.latestData?.hmdPose ?: return false
         val eye = r.convertPositionFrom(pose.position,null)
@@ -195,7 +196,10 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 do {
                     val t = ((withFrameNanos { it }-start)/1e9f/duration).coerceIn(0f,1f)
                     val u = t*t*(3f-2f*t)
-                    r.alignView(LoftView(eye.x+(x-eye.x)*u,eye.y+(1.55f-eye.y)*u,eye.z+(z-eye.z)*u,heading),pose)
+                    // Keep the yaw accumulated by the turn loop while walking.
+                    val live = hmd?.latestData?.hmdPose ?: pose
+                    r.alignView(LoftView(eye.x+(x-eye.x)*u, eye.y+(1.55f-eye.y)*u, eye.z+(z-eye.z)*u,
+                        live.headingDegrees()-rootYaw), live)
                 } while(t < 1f)
                 walking = false
             } else {
@@ -213,24 +217,44 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
         val latch = PointTurnLatch()
         var previous = withFrameNanos { it }
         val target = GazeTarget(r)
+        val input = CourtyardInput()
+        val provider = runCatching { com.pico.spatial.tracking.controller.ControllerTrackingProvider() }.getOrNull()
         try {
+            runCatching {
+                provider?.addControllerActionListener(input)
+                provider?.start()
+            }
             while(true) withFrameNanos { frame ->
                 val dt=((frame-previous)*1e-9f).coerceIn(0f,.05f)
                 previous=frame
                 val head=hmd?.latestData?.hmdPose
-                val free=!busy && !catalogue && head!=null
-                val direction = if (free && head != null) pointer.pointingSide(head) else 0
+                if (input.takeExit() && !busy) {
+                    when {
+                        selected != null -> stepBack()
+                        catalogue -> catalogue = false
+                        else -> leave()
+                    }
+                }
+                val free = (!busy || walking) && selected == null && !catalogue && !panelInput.held && head != null
+                val direction = if (free) pointer.pointingSide(head) else 0
                 pointer.turnCue = direction
                 val side = latch.sample(direction, frame/1_000_000)
-                if(side!=0 && head!=null) {
-                    val step=side*POINT_TURN_RATE*dt
+                val step = if (free) worldTurn(input.sample(), side, dt) else 0f
+                if (step != 0f && head != null) {
                     val eye=r.convertPositionFrom(head.position,null)
                     rootYaw=r.alignView(LoftView(eye.x,eye.y,eye.z,head.headingDegrees()-rootYaw-step),head)
                 }
-                val contact = target.update(pointer.gazeRay(),hmd?.latestData?.hmdPose,true,!busy)
+                val contact = target.update(pointer.gazeRay(),hmd?.latestData?.hmdPose,true,!busy && selected == null && !catalogue)
                 if(contact == null) gazeFloor.clear() else gazeFloor.show(contact)
             }
-        } finally { pointer.turnCue=0; gazeFloor.clear(); target.dispose() }
+        } finally {
+            runCatching { provider?.removeControllerActionListener(input) }
+            runCatching { provider?.stop() }
+            input.clear()
+            pointer.turnCue = 0
+            gazeFloor.clear()
+            target.dispose()
+        }
     }
     LaunchedEffect(ready,root,headRoot) {
         val layer=headRoot ?: return@LaunchedEffect
@@ -259,8 +283,8 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
             val eye = r.convertPositionFrom(pose.position, null)
             val yaw = pose.headingDegrees() - rootYaw
             val productCard = selected != null && !catalogue && failure == null
-            val side = if (productCard) .54f else if (showDetail) 0f else 1.22f
-            val (dx,dz) = rotY(side, if (productCard) -1.05f else -2.1f, yaw)
+            val side = if (productCard) .36f else if (showDetail) 0f else .91f
+            val (dx,dz) = rotY(side, if (productCard) -1.33f else -2.1f, yaw)
             val width = if (catalogue) PICKER_WIDTH_DP else 280
             val metres = if (productCard) .46f else if (catalogue) 1.45f else .68f
             // The curved shelf and its fins extend to x=-4.41. Keep even the
@@ -287,6 +311,10 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
             e.tagged("shopItem:")!=null || e.tagged("shopFloor")!=null
         }) { event ->
             val hit=event.targetEntity ?: return@detectSpatialTapGesture
+            if (selected != null || catalogue || busy || !panelInput.claimTap(android.os.SystemClock.uptimeMillis())) {
+                pressedFloor = null
+                return@detectSpatialTapGesture
+            }
             val id=hit.tagged("shopItem:")?.getName()?.substringAfter(':')
             if(id!=null) select(id)
             else root?.let { r ->
@@ -298,7 +326,10 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
         }
     },attachments={
         AttachmentPanel("shopCurtain") { TravelCurtain() }
-        AttachmentPanel("shopExit") {
+        fun shopPanel(id: String, body: @Composable () -> Unit) = AttachmentPanel(id) {
+            androidx.compose.foundation.layout.Box(Modifier.trackPanelPress(panelInput, id)) { body() }
+        }
+        shopPanel("shopExit") {
             ActionCard(280) {
                 Text("Furniture shop", color = Cream, fontSize = 22.sp)
                 ShopCoinTitle(balance)
@@ -306,12 +337,12 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 CardAction("Return to home") { leave() }
             }
         }
-        AttachmentPanel("shopDetail") {
+        shopPanel("shopDetail") {
             if (failure != null) ActionCard(280) {
                 Text(failure!!, color = Cream)
                 CardAction("Return to home") { leave() }
             } else if (catalogue) {
-                RoomLibrary(furnishing, balance, emptySet(), null, onClose = { catalogue = false },
+                RoomLibrary(furnishing, balance, unlockedAccessories, null, onClose = { catalogue = false },
                     onBuy = { select(it) })
             } else selected?.let { id -> furnishing.pieces[id]?.let { item ->
                 val copies = furnishing.ownedCopies(item)
@@ -373,7 +404,7 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
                 val size=bounds.max-bounds.min
                 holder.makeTappable(Vector3(max(.08f,size.x),max(.08f,size.y),max(.06f,size.z)),size.y/2)
                 holder.components.set(AccessibilityComponent(item.title,if(furnishing.own(item.id)) "Owned" else "${furnishing.buyPrice(item)} coins").apply { isAccessibilityElement=true })
-                content.setAccessibilityActions(holder,"shop.product.${item.id}") { onClick("Inspect furniture") { select(item.id) } }
+                content.setAccessibilityActions(holder,"shop.product.${item.id}") { onClick("Inspect furniture") { selected == null && !catalogue && select(item.id) } }
                 objects[item.id]=holder
                 if(display.y<.1f && item.category!="rug") {
                     val b=holder.getVisualBounds(r,recursive=true,enabledOnly=false);occupied.add(b.min to b.max)
@@ -383,9 +414,9 @@ internal fun FurnitureShowroom(hmd: HMDTrackingProvider?, pointer: PlacementPoin
             r.addChild(floor)
             floor.components.set(AccessibilityComponent("Showroom floor", "Fade travel to clear floor").apply { isAccessibilityElement=true })
             content.setAccessibilityActions(floor,"shop.floor") { onClick("Return to the open centre") { travel(0f,2f) } }
-            // Warm shelf wash and broad ceiling illumination; roughness/normal textures stay on the materials.
+            // Keep the shelf lights on the aisle side of the merchandise; roughness/normal textures stay on the materials.
             for(z in listOf(-5f,-1.5f,2f,5.5f)) {
-                val light=Entity().apply { components.set(TransformComponent());place(-4.8f,2.45f,z);components.set(PointLightComponent(Color4(1f,.86f,.67f,1f),220f,4.5f)) }
+                val light=Entity().apply { components.set(TransformComponent());place(-3.25f,2.45f,z);components.set(PointLightComponent(Color4(1f,.86f,.67f,1f),220f,4.5f)) }
                 r.addChild(light)
             }
             for(z in listOf(-5f,0f,5f)) r.addChild(Entity().apply {

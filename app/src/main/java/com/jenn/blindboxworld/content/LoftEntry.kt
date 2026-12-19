@@ -1,7 +1,5 @@
 package com.jenn.blindboxworld.content
 
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,17 +13,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.core.ecs.AccessibilityComponent
@@ -127,8 +119,10 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, reset:
         val forward = head.rotation.rotateVector(Vector3(0f, 0f, -1f))
         val length = kotlin.math.hypot(forward.x, forward.z)
         if (length < .25f) return
-        val offset = if (useViewDirection) head.rotation.rotateVector(Vector3(0f, -.20f, -2.25f))
-            else Vector3(forward.x / length * 2.25f, -.32f, forward.z / length * 2.25f)
+        // Frame both the door and the two rows of actions beneath it at level gaze.
+        val distance = 2.5f
+        val offset = if (useViewDirection) head.rotation.rotateVector(Vector3(0f, .04f, -distance))
+            else Vector3(forward.x / length * distance, .04f, forward.z / length * distance)
         val center = root.convertPositionFrom(head.position + offset, null)
         faceEntrance(root, frame, door, center, head.position)
         entranceCenter = center
@@ -199,16 +193,17 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, reset:
         }
         return true
     }
+    val doorInput = remember { PanelInput() }
     val tapDoor = Modifier.pointerInput(Unit) {
         detectSpatialTapGesture(context, targetedToEntity = TargetEntity.any { it.tagged("entryDoor") != null && it.tagged("landingActions") == null }) {
-            enterDoor()
+            if (doorInput.claimTap(android.os.SystemClock.uptimeMillis())) enterDoor()
         }
     }
     SpatialView(modifier = tapDoor, attachments = {
         AttachmentPanel("entryLoading") { EntranceLoading(entry) }
         AttachmentPanel("exitApp") {
-            val button = Modifier.width(buttonWidth).heightIn(min = 64.dp)
-            Column(modifier = Modifier.width(buttonWidth).onSizeChanged { size ->
+            val button = Modifier.width(buttonWidth).heightIn(min = 64.dp).spatialHoverEffect()
+            Column(modifier = Modifier.width(buttonWidth).trackPanelPress(doorInput, "landing").onSizeChanged { size ->
                 if (size.width > 0) actionsAspect = size.height.toFloat() / size.width
             }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (confirmingReset) {
@@ -223,15 +218,22 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, reset:
                     }, modifier = button) { Text("Reset and start over") }
                     Button(onClick = { confirmingReset = false }, modifier = button) { Text("Cancel") }
                 } else {
-                    Button(onClick = { if (ready && !disposed) confirmingReset = true }, modifier = button) { Text("Reset") }
-                    Button(onClick = { exitBlindboxGame(context) }, modifier = button.semantics {
-                        contentDescription = "Exit app, exit to PICO Home"
-                    }) { Text("Exit app") }
+                    Button(onClick = { enterDoor() }, enabled = ready, modifier = button) { Text("Enter room") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val secondary = Modifier.weight(1f).heightIn(min = 64.dp).spatialHoverEffect()
+                        Button(onClick = { if (ready && !disposed) confirmingReset = true }, modifier = secondary) {
+                            Text("Reset")
+                        }
+                        Button(onClick = { exitBlindboxGame(context) }, modifier = secondary.semantics {
+                            contentDescription = "Exit app, exit to PICO Home"
+                        }) { Text("Exit app") }
+                    }
                 }
             }
         }
         AttachmentPanel("recoverDoor") {
-            Button(onClick = { recenterDoor() }) { Text("Bring door here") }
+            Button(onClick = { recenterDoor() }, modifier = Modifier.spatialHoverEffect()
+                .trackPanelPress(doorInput, "recenter")) { Text("Bring door here") }
         }
     }, initial = { content, panels ->
         if (disposed || landingRoot != null) return@SpatialView
@@ -341,40 +343,4 @@ private fun faceEntrance(root: Entity, frame: Entity, door: Entity,
 private fun Entity.namedDescendant(name: String): Entity? {
     if (getName() == name) return this
     return getChildren().firstNotNullOfOrNull { it.namedDescendant(name) }
-}
-
-private val roomClockGlass = Color(0x33FFFFFF) // design-style: fixed-figma-color User-specified 20% white glass.
-private val roomClockShape = RoundedCornerShape(1000.dp)
-
-@Composable
-internal fun GlassPill(label: String, music: RoomRecordPlayer? = null, onHome: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
-    val shadow = with(LocalDensity.current) {
-        Shadow(Color.Black.copy(alpha = .68f), Offset(0f, 1.dp.toPx()), 2.dp.toPx())
-    }
-    Row(Modifier.clip(roomClockShape).background(roomClockGlass).drawWithCache {
-        val sheen = Brush.verticalGradient(0f to Color.White.copy(alpha = .58f),
-            .06f to Color.Transparent, .93f to Color.Transparent, 1f to Color.White.copy(alpha = .24f))
-        onDrawBehind { drawRect(sheen) }
-    }, verticalAlignment = Alignment.CenterVertically) {
-        if (onHome != null) androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(com.jenn.blindboxworld.R.drawable.room_home),
-            contentDescription = "Home — return to entrance",
-            modifier = Modifier.clickable(role=Role.Button,onClick=onHome)
-                .padding(start=18.dp,end=4.dp,top=10.dp,bottom=10.dp)
-                .then(Modifier.width(28.dp)),
-        )
-        Text(label, modifier = Modifier
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-            style = PicoTheme.typography.titleMedium.copy(shadow = shadow), color = Color.White,
-            fontWeight = FontWeight.SemiBold, fontSize = 23.sp, maxLines = 1)
-        if (music?.hasStarted == true) {
-            val action = if (music.isPlaying) "Pause music" else "Play music"
-            Text(if (music.isPlaying) "Ⅱ" else "▶", modifier = Modifier
-                .semantics { contentDescription = action }
-                .clickable(role = Role.Button, onClickLabel = action) { music.toggle() }
-                .padding(start = 8.dp, end = 22.dp, top = 10.dp, bottom = 10.dp),
-                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp)
-        }
-    }
 }

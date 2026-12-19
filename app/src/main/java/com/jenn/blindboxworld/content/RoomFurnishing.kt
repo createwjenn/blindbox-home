@@ -3,6 +3,7 @@ package com.jenn.blindboxworld.content
 import com.jenn.blindboxworld.R
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -148,6 +149,9 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         private set
     var replacement by mutableStateOf<String?>(null)
         private set
+    // A preview is a location, never a pending write. Rotation may reorder the legal sites.
+    var preview by mutableStateOf<DecorPose?>(null)
+        private set
     var target by mutableStateOf<DecorTarget?>(null)
         private set
     private var storedOriginals by mutableStateOf(prefs.getStringSet("storedRoomArt", emptySet()).orEmpty().toSet())
@@ -192,8 +196,10 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         onBalance(next)
         return true
     }
-    val placedIds get() = (loftPieces.map { it.id } + saved.keys).distinct()
-        .filterNot { it in storedOriginals || it in sold }
+    // Hit testing, signs and furniture share this snapshot until the inventory changes.
+    val placedIds by derivedStateOf {
+        (loftPieces.map { it.id } + saved.keys).distinct().filterNot { it in storedOriginals || it in sold }
+    }
     fun openArtSwap(id: String) {
         if (carrying != null || id !in placedIds || pieces[id]?.swappableArt != true) return
         swapSource = id
@@ -316,7 +322,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     }
     fun begin(id: String) {
         if (pieces[id]?.movable != true || !own(id) || carrying != null) return
-        quarterTurns=0;replacement=null;selected=null;shopOpen=false;target=null;carrying=id
+        quarterTurns=0;replacement=null;preview=null;selected=null;shopOpen=false;target=null;carrying=id
     }
     // The signed receipt remembers whether a return must also restore a previously sold item.
     val returnAmount get() = carrying?.let { abs(prefs.getInt("placementRefund.$it", 0)) } ?: 0
@@ -341,11 +347,15 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     }
     fun cancel() {
         carrying?.let { if (prefs.contains("placementRefund.$it")) prefs.edit().remove("placementRefund.$it").apply() }
-        carrying=null;target=null;selected=null;replacement=null;quarterTurns=0 }
+        carrying=null;target=null;selected=null;replacement=null;preview=null;quarterTurns=0 }
 
     fun rotate(step: Int) {
         if (carrying == null || step !in listOf(-1,1)) return
         quarterTurns = (quarterTurns + step).mod(4)
+        preview = preview?.let { pose ->
+            if (pieces[carrying]?.wall == true) pose.copy(wallTurns = (pose.wallTurns + step).mod(4))
+            else pose.copy(yaw = (pose.yaw + step*90f).mod(360f))
+        }
         target = null
     }
 
@@ -372,6 +382,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     fun chooseReplacement(other: String, figures: Collection<RoomSpot>): Boolean {
         if (replacementPose(other,figures) == null) return false
         replacement = other
+        preview = null
         target = null
         return true
     }
@@ -424,7 +435,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
     fun spot(id: String) = pose(id).at
     fun hasRecordControls(id: String?) = id == "record-player" || id == "vinyl-rack" ||
         (id != null && pose("record-player").support == id)
-    fun visualPose(id: String) = if (id == carrying && quarterTurns != 0) oriented(pieces.getValue(id), pose(id)) else pose(id)
+    fun visualPose(id: String) = if (id == carrying && preview == null && quarterTurns != 0) oriented(pieces.getValue(id), pose(id)) else pose(id)
     fun visibleAtAim(id: String) = id in placedIds
     fun visualSpot(id: String)=visualPose(id).at
     fun putDown(alsoPersist:(SharedPreferences.Editor,RoomSpot,RoomSpot)->Unit = { _,_,_ -> }): Boolean {
@@ -435,6 +446,12 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         for (other in placedIds) if (other!=id && pose(other).support==id) {
             val o=pose(other)
             moved[other]=if (!pieces.getValue(other).movable) o.copy(support="") else o.copy(at=before.carryPoint(o.at,next), yaw=o.yaw+next.yaw-before.yaw)
+        }
+        // The fixed stations stay in the room when their supporting furniture moves.
+        // Bring them back onto the original surface when it returns, removing the temporary base.
+        if (pieces.getValue(id).origin != null && next == authored(id)) {
+            val fixed = fixedStationOn(id)
+            if (fixed != null && needsBase(fixed)) moved[fixed] = pose(fixed).copy(support=id)
         }
         val edit=prefs.edit().remove("placementRefund.$id")
         if (pieces.getValue(id).origin == null && !prefs.contains("firstDecor.$id"))
@@ -447,6 +464,11 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         alsoPersist(edit,before.at,next.at)
         edit.apply()
         saved=saved+moved;cancel();return true
+    }
+    private fun fixedStationOn(id: String) = when (id) {
+        "coffee-table" -> "piggy-bank"
+        "console" -> "record-player"
+        else -> null
     }
     fun needsBase(id: String) = id in listOf("record-player","piggy-bank") &&
         pose(id).support.isEmpty() && spot(id).y > .06f
@@ -472,7 +494,11 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
                     }
             }
     }
-    fun surfaces(): List<PlacementSurface> = placedIds.flatMap { id ->
+    // A location search checks hundreds of candidate poses against the same room.
+    // Rebuild the supporting surfaces and collision geometry only after a layout change.
+    private val placedSurfaces by derivedStateOf { buildSurfaces() }
+    fun surfaces(): List<PlacementSurface> = placedSurfaces
+    private fun buildSurfaces() = placedIds.flatMap { id ->
         val p=spot(id);val i=pieces.getValue(id)
         val heights=when(i.modelId) {
             "console" -> listOf(.905f,.416f,.106f)
@@ -486,6 +512,13 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         val w=pose(id).widthOf(i)*.48f; val d=pose(id).depthOf(i)*.48f
         heights.map { PlacementSurface((p.x-w)..(p.x+w),(p.z-d)..(p.z+d),p.y+it,id) }
     }
+    fun placementCue(id: String, pose: DecorPose): String {
+        pieces[pose.support]?.let { return "On ${it.title}" }
+        val nearest = placedIds.asSequence().filter { it != id && pieces[it]?.wall == false && !pieces.getValue(it).tabletop }
+            .minByOrNull { hypot(spot(it).x - pose.at.x, spot(it).z - pose.at.z) }
+        return nearest?.let { "Near ${pieces.getValue(it).title}" } ?: "Open space"
+    }
+
     fun placementOptions(id: String, figures: Collection<RoomSpot>): List<DecorPose> {
         val item = pieces.getValue(id)
         if (!item.movable) return emptyList()
@@ -514,15 +547,17 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
 
         }
         val legal = mutableListOf<DecorPose>()
-        val original = spot(id)
+        val originalPose = pose(id)
+        val original = originalPose.at
+        val alreadyPlaced = id in placedIds
         val seating = item.family in listOf("chair","pouf")
         val sofa = pose("sofa")
         val bufferedSeat = if (seating) item.copy(width=item.width+.20f,depth=item.depth+.20f) else null
         for (candidate in candidates) {
-            val p = oriented(item, if (item.wall) candidate.copy(wallTurns=pose(id).wallTurns)
-                else candidate.copy(yaw=pose(id).yaw))
+            val p = oriented(item, if (item.wall) candidate.copy(wallTurns=originalPose.wallTurns)
+                else candidate.copy(yaw=originalPose.yaw))
             val a = p.at
-            if (id in placedIds && hypot(a.x-original.x,a.z-original.z)<.35f && abs(a.y-original.y)<.3f) continue
+            if (alreadyPlaced && hypot(a.x-original.x,a.z-original.z)<.35f && abs(a.y-original.y)<.3f) continue
             if (!(if (item.wall) wallClear(item,p,setOf(id)) else fitsAt(item,p,id))) continue
             if (!item.wall && !figureFits(item,p,figures)) continue
             if (!item.wall && p.support.isEmpty()) {
@@ -537,6 +572,26 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             }
             legal += p
         }
+        // Prefer a clear hanging area over a legal rectangle behind a lamp or tall plant.
+        // Keep these sites as fallbacks in heavily furnished rooms.
+        if (item.wall) {
+            val obscured = legal.filter { candidate ->
+                val edge = candidate.at.y - candidate.wallHeight(item)/2
+                val side = candidate.yaw == -90f
+                occupants.any { other ->
+                    val pos = other.pose.at
+                    if (other.item.wall || pos.y + other.item.height + .08f < edge) false
+                    else {
+                        val gapX = abs(pos.x-candidate.at.x) - other.halfWidth
+                        val gapZ = abs(pos.z-candidate.at.z) - other.halfDepth
+                        val across = if (side) gapZ else gapX
+                        val depth = if (side) gapX else gapZ
+                        depth < 1.1f && across < candidate.wallWidth(item)/2 + .10f
+                    }
+                }
+            }.toSet()
+            legal.sortBy { it in obscured }
+        }
         val result = mutableListOf<DecorPose>()
         while (result.size < 3 && legal.isNotEmpty()) {
             val pool = legal.filter { p -> result.none {
@@ -544,38 +599,86 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
             } }
             // Prefer several supporting pieces for small decor before considering floor sites.
             val surfaces = pool.filter { it.support.isNotEmpty() && result.none { used -> used.support == it.support } }
-            val choices = surfaces.ifEmpty { pool }
+            // Spacing is a preference. Keep distinct, legal sites in tighter rooms.
+            val choices = surfaces.ifEmpty { pool }.ifEmpty { legal }
             val next = choices.firstOrNull { p -> result.all { hypot(it.at.x-p.at.x,it.at.z-p.at.z)>=2f } }
                 ?: choices.firstOrNull()
             if (next == null) break
             result += next
             legal.remove(next)
         }
+        // Changing the angle can reshuffle the search. Keep the viewed position in
+        // its slot if it still fits, even if three other sites now rank higher.
+        val active = preview
+        if (id == carrying && active != null && result.isNotEmpty() && (active in result || active in legal)) {
+            val slot = previewIndex.coerceIn(result.indices)
+            val previous = result.indexOf(active)
+            if (previous >= 0) result[previous] = result[slot]
+            result[slot] = active
+        }
         return result
     }
+
+    private var previewIndex = 0
+    fun previewOption(pose: DecorPose, index: Int) {
+        if (carrying == null) return
+        replacement = null
+        target = null
+        previewIndex = index
+        preview = pose
+    }
+
+    fun viewedOption(options: List<DecorPose>): DecorPose? {
+        val viewed = preview ?: return null
+        return viewed.takeIf { it in options }
+    }
+
     fun selectOption(id: String, pose: DecorPose, figures: Collection<RoomSpot>): Boolean {
-        if (carrying != id || pose !in placementOptions(id, figures)) return false
+        if (carrying != id || (preview != null && preview != pose) || pose !in placementOptions(id, figures)) return false
         target = DecorTarget(pose,true)
         return true
     }
-    fun fitsAt(item: Furnishing, pose: DecorPose, ignored: String?): Boolean {
+    private class Occupant(val item: Furnishing, val pose: DecorPose, val bottom: Float) {
+        val halfWidth = pose.widthOf(item) / 2
+        val halfDepth = pose.depthOf(item) / 2
+        val blocksWalk = item.blocksWalk
+        val movable = item.movable
+    }
+
+    private val occupants by derivedStateOf {
+        placedIds.map { id ->
+            val at = pose(id)
+            Occupant(pieces.getValue(id), at, if (needsBase(id)) 0f else at.at.y)
+        }
+    }
+
+    fun fitsAt(item: Furnishing, pose: DecorPose, ignored: String?, restoringOriginal: Boolean = false): Boolean {
         val (x, y, z) = pose.at
         val w = pose.widthOf(item) / 2
         val d = pose.depthOf(item) / 2
         if (abs(x) + w >= 4.24f || abs(z) + d >= 4.40f || y < 0f || y + item.height > 4.06f) return false
         if (abs(x + 1.88f) < .65f + w && z > 3.48f - d) return false
-        if (pose.support.isNotEmpty() && (!item.tabletop || surfaces().none {
+        val originalSupport = restoringOriginal && pose.support.isNotEmpty() &&
+            pose.support in placedIds && this.pose(pose.support) == authored(pose.support)
+        if (pose.support.isNotEmpty() && !originalSupport && (!item.tabletop || surfaces().none {
                 it.id == pose.support && abs(it.y - y) < .015f && x-w >= it.x.start &&
                     x+w <= it.x.endInclusive && z-d >= it.z.start && z+d <= it.z.endInclusive
             })) return false
-        return placedIds.none { other ->
-            val o = pieces.getValue(other)
-            val q = this.pose(other)
+        val rug = item.category == "rug" || item.modelId == "wool-rug"
+        val blocksWalk = item.blocksWalk
+        return occupants.none { occupied ->
+            val other = occupied.item
+            val q = occupied.pose
+            // Only the original layout may reuse its authored overlaps (e.g. tucked chairs).
+            // A new purchase or a moved neighbor must still pass normal collision checks.
+            if (restoringOriginal && other.origin != null &&
+                (q == authored(other.id) || (other.id == fixedStationOn(item.id) && needsBase(other.id)))) return@none false
             // Flat rugs can slide under the legs of floor furniture.
-            if ((item.category == "rug" || item.modelId == "wool-rug") && o.blocksWalk) return@none false
-            other != ignored && other != pose.support && (q.support != ignored || !o.movable) && (o.blocksWalk || (!item.blocksWalk && !item.wall && !o.wall)) &&
-                y < q.at.y + o.height - .015f && (if(needsBase(other)) 0f else q.at.y) < y + item.height - .015f &&
-                abs(x-q.at.x) < w + q.widthOf(o)/2 - .01f && abs(z-q.at.z) < d + q.depthOf(o)/2 - .01f
+            if (rug && occupied.blocksWalk) return@none false
+            other.id != ignored && other.id != pose.support && (q.support != ignored || !occupied.movable) &&
+                (occupied.blocksWalk || (!blocksWalk && !item.wall && !other.wall)) &&
+                y < q.at.y + other.height - .015f && occupied.bottom < y + item.height - .015f &&
+                abs(x-q.at.x) < w + occupied.halfWidth - .01f && abs(z-q.at.z) < d + occupied.halfDepth - .01f
         }
     }
 
@@ -589,7 +692,7 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         if (!moved(id) || carrying != null) return false
         val item = pieces.getValue(id)
         if (item.wall && !wallClear(item, original, setOf(id))) return false
-        if (!item.wall && !fitsAt(item, original, id)) return false
+        if (!item.wall && !fitsAt(item, original, id, restoringOriginal = item.origin != null)) return false
         begin(id)
         if (carrying != id) return false
         target = DecorTarget(original, true)
@@ -604,9 +707,9 @@ internal class RoomFurnishing(val catalogue: List<Furnishing>, private val prefs
         return a.y-p.wallHeight(i)/2 >= .02f && a.y+p.wallHeight(i)/2 < 4.06f && abs(along)+p.wallWidth(i)/2<limit && !(p.yaw==0f && a.x-p.wallWidth(i)/2< -2.85f) &&
             !(p.yaw==180f && CornerShop.coversDisplay(a.x,a.y,p.wallWidth(i),p.wallHeight(i))) &&
             !(p.yaw==180f && abs(a.x+1.88f)<.61f+p.wallWidth(i)/2 && a.y-p.wallHeight(i)/2<2.28f) &&
-            placedIds.none { other ->
-                val o=pieces.getValue(other);val q=pose(other)
-                other !in ignored && o.wall && wallOverlap(i, p, o, q)
+            occupants.none { occupied ->
+                val other = occupied.item
+                other.id !in ignored && other.wall && wallOverlap(i, p, other, occupied.pose)
             }
     }
 

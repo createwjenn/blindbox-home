@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,14 +87,20 @@ internal fun ActionCard(width: Int = 320, content: @Composable ColumnScope.() ->
 }
 
 @Composable
-internal fun CardAction(label: String, primary: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+internal fun CardAction(label: String, primary: Boolean = false, enabled: Boolean = true,
+                        selected: Boolean = false, accent: Boolean = false, action: () -> Unit) {
     val shape = RoundedCornerShape(with(LocalDensity.current) { 100f.toDp() })
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     val background = when {
+        accent && !enabled -> Color.Black
+        accent && pressed -> Color(0xFFE7B645)
+        accent && hovered -> Color(0xFFFFE492)
+        accent -> Gold
         pressed -> Color(0xFF566468)
-        hovered -> Color(0xFF394749)
+        selected -> Color(0xFF405351)
+        hovered -> Color(0xFF263235)
         else -> Color.Black
     }
     Button(
@@ -101,22 +108,18 @@ internal fun CardAction(label: String, primary: Boolean = false, enabled: Boolea
         enabled = enabled,
         interactionSource = interactions,
         shape = shape,
-        modifier = Modifier.fillMaxWidth().clip(shape)
+        modifier = Modifier.fillMaxWidth().then(if (enabled) Modifier.spatialHoverEffect() else Modifier).clip(shape)
             .then(when {
-                hovered -> Modifier.border(2.dp, Color.White, shape)
+                selected -> Modifier.border(2.dp, Gold, shape)
+                hovered -> Modifier.border(1.dp, Color.White.copy(alpha = .68f), shape)
                 primary -> Modifier.border(1.dp, Color(0xFF879091), shape)
                 else -> Modifier
             }),
         colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = Color.White),
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            color = if (!accent) Color.Unspecified else if (enabled) Color(0xFF26231C) else Color(0xFFD2D7D5))
     }
-}
-
-@Composable
-internal fun ZoomActions() {
-    CardAction("Zoom in") { ViewZoom.scroll(2f) }
-    CardAction("Zoom out") { ViewZoom.scroll(-2f) }
 }
 
 @Composable
@@ -237,7 +240,7 @@ internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, c
 
 @Composable
 private fun ResultButton(label: String, primary: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(100.dp), modifier = Modifier.height(52.dp),
+    Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(100.dp), modifier = Modifier.height(52.dp).then(if (enabled) Modifier.spatialHoverEffect() else Modifier),
         colors = ButtonDefaults.buttonColors(containerColor = if (primary) resultGreen else Color(0xFF705652),
             contentColor = if (primary) Color(0xFF422D30) else resultCream)) {
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)

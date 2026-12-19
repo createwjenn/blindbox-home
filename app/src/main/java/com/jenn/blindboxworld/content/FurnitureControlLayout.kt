@@ -15,7 +15,7 @@ internal class FurnitureControlLayout(private val eye: RoomSpot, private val blo
     private val reserved = mutableListOf<Cone>()
 
     private fun candidate(yaw: Float, elevation: Float, distance: Float, radius: Float,
-                          spots: List<HudOccluder>): FurnitureControl? {
+                          spots: List<HudOccluder>, minimumDepth: Float = .53f): FurnitureControl? {
         val horizontal = cos(elevation)
         val (x,z) = rotY(0f,-horizontal,yaw)
         val y = sin(elevation)
@@ -24,7 +24,7 @@ internal class FurnitureControlLayout(private val eye: RoomSpot, private val blo
         if (spots.isNotEmpty() && spots.any { it.entry(origin,origin+ray*16f,16f*radius/distance) < 1f }) return null
         val hit = blockers.minOfOrNull { it.entry(origin,end,radius) } ?: 1f
         val scale = if (hit < 1f) hit*.92f else 1f
-        if (distance*scale < .53f) return null
+        if (distance*scale < minimumDepth) return null
         // Cover both eyes, small tracked movements between updates, and the panel corners.
         val cone = Cone(x,y,z,asin(((radius + .06f/scale)/distance).coerceAtMost(.99f)))
         if (reserved.any { it.intersects(cone) }) return null
@@ -33,21 +33,13 @@ internal class FurnitureControlLayout(private val eye: RoomSpot, private val blo
         return FurnitureControl(LoftView(center.x,center.y,center.z,yaw),scale)
     }
 
-    fun spot(anchor: RoomSpot, radius: Float): FurnitureControl? {
-        val dx = eye.x-anchor.x
-        val dz = eye.z-anchor.z
-        val horizontal = hypot(dx,dz)
-        val yaw = Math.toDegrees(atan2(dx,dz).toDouble()).toFloat()
-        val pitch = atan2(anchor.y-eye.y,horizontal)
-        val distance = hypot(horizontal,anchor.y-eye.y).coerceAtLeast(.85f)
-        // Try the actual anchor first, then the nearest free patch above or beside it.
-        candidate(yaw,pitch,distance,radius,emptyList())?.let { return it }
-        for (ring in 1..12) {
-            val step = ring*.155f
-            for ((across, rise) in directions) {
-                val elevation = (pitch+rise*step).coerceIn(-1.2f,1.2f)
-                val turn = Math.toDegrees((across*step/cos(elevation).coerceAtLeast(.35f)).toDouble()).toFloat()
-                candidate(yaw+turn,elevation,distance,radius,emptyList())?.let { return it }
+    /** Match the left edge of the preview, even if the current item is behind the viewer. */
+    fun rotate(heading: Float, anchor: RoomSpot?): FurnitureControl? {
+        val elevation = if (anchor == null) 0f else atan2(anchor.y-eye.y,
+            hypot(anchor.x-eye.x,anchor.z-eye.z)).coerceIn(-.26f,.20f)
+        for (depth in listOf(.53f,.12f)) for (turn in listOf(19f,23f,16f,26f)) {
+            for (pitch in listOf(elevation,0f,.22f,-.22f)) {
+                candidate(heading+turn,pitch,1.65f,.16f,emptyList(),depth)?.let { return it }
             }
         }
         return null
@@ -66,17 +58,21 @@ internal class FurnitureControlLayout(private val eye: RoomSpot, private val blo
                 }
             }
         }
-        for (turn in listOf(-25f,25f,-40f,40f,-60f,60f,-85f,85f,-115f,115f,-150f,150f,180f)) {
-            for (pitch in listOf(-.14f,.16f,.42f,-.42f,.68f,-.68f,1f)) {
-                candidate(heading+turn,pitch,1.65f,radius,silhouettes)?.let { return it }
+        // Reserve the menu before the rotate control. In crowded views, let it
+        // overlap a wire outline before moving the only cancel button behind the player.
+        for (avoid in listOf(silhouettes, emptyList())) {
+            for (turn in listOf(-20f,-21f,-18f,-16f,0f)) {
+                for (pitch in listOf(.05f,.24f,-.18f,-.30f)) {
+                    candidate(heading+turn,pitch,1.65f,radius,avoid)?.let { return it }
+                }
             }
         }
+        // At a wall, bring only the menu forward at constant angular size.
+        // Never choose a location behind the player to avoid an outline.
+        for (turn in listOf(-20f,-21f,-18f,-16f,0f)) {
+            candidate(heading+turn,.08f,1.65f,radius,emptyList(),minimumDepth=.12f)?.let { return it }
+        }
         return null
-    }
-
-    companion object {
-        private val directions = listOf(0f to 1f, -1f to 0f, 1f to 0f, 0f to -1f,
-            -.707f to .707f, .707f to .707f, -.707f to -.707f, .707f to -.707f)
     }
 }
 

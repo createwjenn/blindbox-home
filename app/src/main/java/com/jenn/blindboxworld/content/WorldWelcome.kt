@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.Placeholder
@@ -67,7 +68,7 @@ internal fun WorldWelcome(figure: String, start: () -> Unit, back: () -> Unit) {
 
 @Composable
 internal fun WorldAction(label: String, primary: Boolean = false, action: () -> Unit) {
-    Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(50),
+    Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp).spatialHoverEffect(), shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(containerColor = if (primary) Color.Black else worldSecondary,
             contentColor = if (primary) Color.White else Color.Black)) {
         Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)

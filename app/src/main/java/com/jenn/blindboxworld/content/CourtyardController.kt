@@ -1,7 +1,9 @@
 package com.jenn.blindboxworld.content
 
 import android.util.Log
-import androidx.compose.runtime.withFrameNanos
+import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.event.SceneEvents
+import kotlinx.coroutines.awaitCancellation
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
 import com.pico.spatial.core.ecs.TransformComponent
@@ -16,7 +18,6 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.sign
 import kotlin.math.sin
 
 // At the displayed rig scale, the source run travels 1.146 m in 1.292 s.
@@ -37,28 +38,13 @@ internal fun strawberryGroundRate(speed: Float, motion: String): Float =
     if (motion == "Walk") (speed / strawberlinaGait.walkPace).coerceIn(.12f,1.10f)
     else (speed / strawberlinaGait.runPace).coerceIn(.65f,1f)
 
-/** A held stick produces one detent. A held hand or key continues in complete detents. */
-internal class VillaOrbit {
-    private var stickReady = true
-    private var heldSide = 0
-    private var repeatIn = 0f
-
-    fun advance(stick: Float, held: Int, dt: Float): Float {
-        if (abs(stick) < .35f) stickReady = true
-        if (abs(stick) > .68f && stickReady) {
-            stickReady = false
-            return 45f * sign(stick)
-        }
-        repeatIn -= dt
-        val repeat = held != 0 && (held != heldSide || repeatIn <= 0f)
-        heldSide = held
-        if (!repeat) return 0f
-        repeatIn = .65f
-        return 45f * held
-    }
+/** Rightward input turns the scene left around the player, just as in the apartment. */
+internal fun worldTurn(axes: StickAxes, handSide: Int, seconds: Float): Float {
+    val degreesPerSecond = (axis(axes.turn) + axes.pan) * TURN_SPEED + handSide * POINT_TURN_RATE
+    return degreesPerSecond.coerceIn(-TURN_SPEED, TURN_SPEED) * seconds.coerceIn(0f, .05f)
 }
 
-internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val turn: Float = 0f, val pan: Float = 0f, val tilt: Float = 0f)
+internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val turn: Float = 0f, val pan: Float = 0f)
 
 internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListener {
     val keys = NavigationKeys()
@@ -75,22 +61,19 @@ internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListe
     fun requestJump() { jump.set(true) }
     fun takeJump() = jump.getAndSet(false)
     @Volatile private var physical = StickAxes()
-    @Volatile var zoomAxis = 0f
-        private set
     var padHeld = false
     var pad = StickAxes()
-    override fun onControllerAction(data: ControllerActionData) {
-        val a = data.right?.aButtonPressed == true
+    override fun onControllerAction(action: ControllerActionData) {
+        val a = action.right?.aButtonPressed == true
         if (a && !aHeld) requestJump()
         aHeld = a
-        val b = data.right?.bButtonPressed == true
+        val b = action.right?.bButtonPressed == true
         if (b && !bHeld) requestExit()
         bHeld = b
-        zoomAxis = data.right?.thumbstickValue?.y ?: 0f
-        val left = data.left?.thumbstickValue
-        physical = StickAxes(left?.x ?: 0f, left?.y ?: 0f, data.right?.thumbstickValue?.x ?: 0f)
+        val left = action.left?.thumbstickValue
+        physical = StickAxes(left?.x ?: 0f, left?.y ?: 0f, action.right?.thumbstickValue?.x ?: 0f)
     }
-    fun clear() { handOrbitSide = 0; keys.clear(); jump.set(false); exit.set(false); physical = StickAxes(); pad = StickAxes(); zoomAxis = 0f }
+    fun clear() { handOrbitSide = 0; keys.clear(); jump.set(false); exit.set(false); physical = StickAxes(); pad = StickAxes() }
 
     fun sample(): StickAxes {
         val sticks = physical
@@ -99,7 +82,7 @@ internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListe
         val movement = if (keyboard != null && (keyboard.x != 0f || keyboard.forward != 0f)) keyboard
             else if (padMoving) pad else sticks
         return StickAxes(movement.x, movement.forward, if (pad.turn != 0f) pad.turn else sticks.turn,
-            pan = keyboard?.pan ?: 0f, tilt = keyboard?.tilt ?: 0f)
+            pan = keyboard?.pan ?: 0f)
     }
 }
 
@@ -107,7 +90,13 @@ internal fun HMDPose.headingDegrees() = rotation.horizontalHeading()
 internal fun Entity.heading() = components[TransformComponent::class.java]?.quaternion?.horizontalHeading() ?: 0f
 internal fun Quat.horizontalHeading(): Float {
     val f = rotateVector(Vector3(0f, 0f, -1f))
-    return Math.toDegrees(atan2(-f.x, -f.z).toDouble()).toFloat()
+    // Looking straight up or down leaves no horizontal forward vector. Use
+    // the tracked right axis there so the pitch limit cannot flip the view.
+    val yaw = if (f.x*f.x + f.z*f.z < .000001f) {
+        val right = rotateVector(Vector3(1f, 0f, 0f))
+        atan2(-right.z, right.x)
+    } else atan2(-f.x, -f.z)
+    return Math.toDegrees(yaw.toDouble()).toFloat()
 }
 
 /** A margin inside the headset view leaves room for the body and one movement frame.
@@ -121,13 +110,13 @@ internal fun canRunInView(chest: Vector3, wasRunningAllowed: Boolean): Boolean {
 
 /** The character, scenery, pickups and water share the same capture frame. */
 internal suspend fun driveWorldActor(
-    input: CourtyardInput, actor: Entity, terrain: WorldTerrain, destination: WorldDestination?, figure: FigureInfo,
+    content: SpatialViewContent, input: CourtyardInput, actor: Entity, terrain: WorldTerrain, destination: WorldDestination?, figure: FigureInfo,
     garden: Entity, wearables: WorldWearables?, wake: SwimWake, cattle: CowContacts?, headPose: () -> HMDPose?, canDrive: () -> Boolean,
-    onPickup: (Int) -> Unit, onExit: () -> Unit,
+    onPickup: (Int) -> Unit, onExit: () -> Unit, follow: (HMDPose, Float, WorldWalker) -> Unit,
 ) {
     // The villa paths and foyer banisters already mark the playable area.
     val showBoundary = terrain.pondLevel == null && figure.id != "tung-tung-tung" && figure.id != "ballerina-capuccina"
-    val boundary = if (showBoundary) WorldBoundary(terrain, garden) else null
+    val boundary = if (showBoundary) WorldBoundary(terrain, garden, orchard = figure.id == "strawberlina") else null
     val landGait = when (figure.id) {
         "ballerina-capuccina" -> cappuccinaGait
         "strawberlina" -> strawberlinaGait
@@ -139,6 +128,7 @@ internal suspend fun driveWorldActor(
     val neckDepth = figure.swimNeckHeight?.let { it * ACTOR_HEIGHT / figure.actorRigHeight / WORLD_SCALE }
     val walker = WorldWalker(terrain, neckDepth, cattle)
     destination?.walker = walker
+    destination?.showContact(walker)
     var facing = terrain.entryFacing(figure)
     input.orbitYaw = 180f - facing
     val replay = WorldRouteReplay(terrain)
@@ -146,8 +136,6 @@ internal suspend fun driveWorldActor(
     var footY = walker.support
     var lift = 0f
     var velocity = 0f
-    val villaOrbit = if (landGait === tungGait) VillaOrbit() else null
-    var turnReady = true
     var inView = true
     var lastMovement = 0L
     var currentMotion = ""
@@ -172,38 +160,31 @@ internal suspend fun driveWorldActor(
         provider.addControllerActionListener(input)
         val tracking = provider.start()
         Log.i("WorldControls", "Controller tracking=$tracking, skinned meshes=${rigs.size}, waterline materials=${swimMasks.size}")
-        var previous = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            val frameSeconds = (now - previous) * 1e-9f
-            val dt = frameSeconds.coerceIn(0f, .25f)
-            previous = now
-            val axes = if (canDrive()) input.sample() else StickAxes()
+        var previousRate = Float.NaN
+        val subscription = content.subscribe(SceneEvents.Update::class.java) { frame ->
+            if (!actor.valid || !garden.valid) return@subscribe
+            val now = System.nanoTime()
+            val dt = frame.deltaTime.coerceIn(0f, .05f)
+            val playing = canDrive()
+            val axes = if (playing) input.sample() else StickAxes()
             val head = headPose()
-            if (input.takeExit()) onExit()
-            val turn = if (villaOrbit != null) {
-                val held = if (axes.pan != 0f) sign(axes.pan).toInt() else input.handOrbitSide
-                villaOrbit.advance(axes.turn, held, dt)
-            } else {
-                if (abs(axes.turn) < .35f) turnReady = true
-                val snap = if (turnReady && abs(axes.turn) > .68f) {
-                    turnReady = false
-                    30f * sign(axes.turn)
-                } else 0f
-                snap + axes.pan * 80f * dt
+            if (input.takeExit()) {
+                onExit()
+                return@subscribe
             }
+            val turn = if (playing) worldTurn(axes, input.handOrbitSide, dt) else 0f
             input.orbitYaw = (input.orbitYaw + turn).mod(360f)
             val magnitude = hypot(axes.x, axes.forward)
             val strength = ((magnitude - .16f) / .84f).coerceIn(0f, 1f)
             val frameX = walker.x
             val frameZ = walker.z
-            if (figure.id == "bananito" && canDrive() && !WorldVerification.route) {
+            if (figure.id == "bananito" && playing && !WorldVerification.route) {
                 inView = head?.let {
                     val chest = garden.convertPositionTo(actor.pos() + Vector3(0f, ACTOR_HEIGHT * .5f, 0f), null)
                     canRunInView(it.rotation.conjugate().rotateVector(chest - it.position), inView)
                 } ?: false
             }
-            if (dt > 0f && canDrive()) {
+            if (dt > 0f && playing) {
                 if (WorldVerification.route) {
                     replay.advance(walker, dt) { index ->
                         Log.i("WorldVerification", "contact ${figure.id} index=$index cell=${walker.cellIndex}")
@@ -231,12 +212,12 @@ internal suspend fun driveWorldActor(
             if (swimming) { lift = 0f; velocity = 0f; swimTime += dt }
             val wasAirborne = lift > 0f
             val jumpPressed = input.takeJump()
-            if (jumpPressed && canDrive() && !wasAirborne && !swimming) velocity = 3.4f
-            if (canDrive() && (wasAirborne || velocity > 0f)) {
+            if (jumpPressed && playing && !wasAirborne && !swimming) velocity = 3.4f
+            if (playing && (wasAirborne || velocity > 0f)) {
                 lift = (lift + velocity * dt - 4.9f * dt * dt).coerceAtLeast(0f)
                 velocity = if (lift == 0f) 0f else velocity - 9.8f * dt
             }
-            if (canDrive() && (lift != 0f || speed == 0f)) walker.collect(lift, onPickup)
+            if (playing && (lift != 0f || speed == 0f)) walker.collect(lift, onPickup)
             cattle?.track(walker.x, walker.support+lift/WORLD_SCALE, walker.z)
             val previousFootY = footY
             footY = if (terrain.pondLevel != null) support
@@ -264,7 +245,7 @@ internal suspend fun driveWorldActor(
                 (submerged / (neckDepth * WORLD_SCALE)).coerceIn(0f, 1f) else swimPose
             wake.moving = moving
             // Short gaps at course-cell corners must not restart the stride.
-            groundMotionSpeed = if ((landGait === strawberlinaGait || landGait === tungGait) && canDrive() && !swimming && lift == 0f)
+            groundMotionSpeed = if ((landGait === strawberlinaGait || landGait === tungGait) && playing && !swimming && lift == 0f)
                 groundMotionSpeed + (speed-groundMotionSpeed)*(1f-exp(-dt/.065f))
             else speed
             val groundMoving = groundMotionSpeed > (if (landGait === strawberlinaGait) .055f else .01f)
@@ -308,10 +289,13 @@ internal suspend fun driveWorldActor(
                 }
                 cadence.coerceIn(if (landGait === cappuccinaGait || landGait === strawberlinaGait) .12f else .45f, 2f)
             } else 1f
-            if (striding || motion == "Swim") playback.forEach { it.setSpeed(rate) }
+            if ((striding || motion == "Swim") && (motionChanged || abs(rate - previousRate) >= .005f)) {
+                playback.forEach { it.setSpeed(rate) }
+                previousRate = rate
+            }
             if (WorldVerification.active && landGait === strawberlinaGait && motionChanged)
                 Log.i("WorldControls","Strawberlina clip=$motion players=${playback.size} rate=$rate speed=$speed")
-            if (playback.isNotEmpty() && !figure.alwaysSwimming) wearables?.pose(motion, motionChanged, frameSeconds, rate)
+            if (playback.isNotEmpty() && !figure.alwaysSwimming) wearables?.pose(motion, motionChanged, dt, rate)
             val origin = terrain.origin
             val valleyGait = figure.id == "niu-lai"
             if (moving || swimming || wasAirborne || lift > 0f || previousFootY != footY || (valleyGait && motionChanged)) {
@@ -323,10 +307,15 @@ internal suspend fun driveWorldActor(
                     origin.z + walker.z * WORLD_SCALE, ACTOR_HEIGHT / figure.actorRigHeight, yaw = facing,
                     pitch = if (figure.alwaysSwimming) sin(swimTime * 1.8f) * 1.2f else if (moving) swimPose * 11f else 0f,
                     roll = if (figure.alwaysSwimming) sin(swimTime * 2.4f) * 1.8f else swimPose * sin(swimTime * 2.4f) * 3f)
-
             }
+            if (walker.x != frameX || walker.z != frameZ) destination?.showContact(walker)
+            // Consume the freshly written pose before the renderer sees this frame.
+            if (head != null) follow(head, dt, walker)
         }
+        try { awaitCancellation() } finally { subscription.cancel() }
     } finally {
+        input.cameraOrbitMoving = false
+        destination?.walker = null
         input.actorMoving.value = false
         boundary?.close()
         provider.removeControllerActionListener(input)

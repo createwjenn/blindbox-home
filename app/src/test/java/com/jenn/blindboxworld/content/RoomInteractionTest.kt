@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RoomInteractionTest {
+
+    @Test fun menuPinchesAndOverlappingFloorCallbacksHaveASingleOwner() {
+        val input = PanelInput()
+        input.press("room", true, 5)
+        input.press("tray", true, 6)
+        input.press("room", false, 20)
+        assertFalse(input.claimTap(400))
+        input.press("tray", false, 403)
+        assertFalse(input.claimTap(406))
+        assertTrue(input.claimTap(600))
+        assertFalse(input.claimTap(608))
+        assertTrue(input.claimTap(900))
+    }
+
+    @Test fun placementMenuIsInFrontEvenWhenSurroundedByOutlines() {
+        val layout = FurnitureControlLayout(RoomSpot(0f,1.6f,0f), emptyList())
+        val outline = HudOccluder(0f,1.6f,-1.5f,2f,2f,.3f)
+        val menu = requireNotNull(layout.menu(0f,.34f,listOf(outline)))
+        assertTrue(menu.view.z < 0 && kotlin.math.abs(menu.view.heading) <= 32f)
+    }
+
+    @Test fun menuStaysInViewAtCloseWallsAndDifferentHeadings() {
+        val walls = listOf(HudOccluder(0f, 1.55f, -.26f, 4f, 2f, .04f))
+        for (heading in -180..180 step 15) {
+            val layout = FurnitureControlLayout(RoomSpot(0f, 1.55f, 0f), walls)
+            val panel = requireNotNull(layout.menu(heading.toFloat(), .51f, emptyList()))
+            assertTrue(kotlin.math.abs(panel.view.heading - heading) <= 22f)
+            assertTrue(panel.view.z > -.22f)
+        }
+    }
+
     @Test fun couchAndTurntableMenuEdgesClearTheObjectSilhouette() {
         val eye = RoomSpot(0f,1.55f,0f)
         for ((center, half) in listOf(
@@ -81,19 +112,18 @@ class RoomInteractionTest {
         assertTrue(CornerShop.canEnter(front,front,0f,1f))
     }
 
-    @Test fun controlsAtDifferentDepthsSeparateAndMenuClearsTheOutlineBehindIt() {
-        val eye = RoomSpot(0f,1.55f,0f)
-        val layout = FurnitureControlLayout(eye, emptyList())
-        val first = requireNotNull(layout.spot(RoomSpot(0f,1.55f,-2f),.24f))
-        val second = requireNotNull(layout.spot(RoomSpot(0f,1.55f,-3f),.24f))
-        val a = kotlin.math.atan2(first.view.y-eye.y,-first.view.z)
-        val b = kotlin.math.atan2(second.view.y-eye.y,-second.view.z)
-        assertTrue(kotlin.math.abs(a-b) > .20f || kotlin.math.abs(first.view.heading-second.view.heading)>12f)
-        val outline = HudOccluder(1.4f,1.35f,-3f,.8f,.7f,.5f)
-        val menu = requireNotNull(layout.menu(0f,.29f,listOf(outline)))
-        val origin = com.pico.spatial.core.math.Vector3(eye.x,eye.y,eye.z)
-        val end = com.pico.spatial.core.math.Vector3(menu.view.x,menu.view.y,menu.view.z)
-        assertEquals(1f,outline.entry(origin,origin+(end-origin)*8f,.29f*8f),0f)
+    @Test fun leftRotationAndRightMenuClearTheCenteredFrameAsTheUserTurns() {
+        for (angle in -180..180 step 15) {
+            val yaw = angle.toFloat()
+            val (dx,dz) = rotY(0f,-3f,yaw)
+            val eye = RoomSpot(0f,1.55f,0f)
+            val layout = FurnitureControlLayout(eye,emptyList())
+            val menu = requireNotNull(layout.menu(yaw,.44f,listOf(HudOccluder(dx,1.55f,dz,.32f,.45f,.02f))))
+            val turn = requireNotNull(layout.rotate(yaw,RoomSpot(dx,1.55f,dz)))
+            assertTrue(menu.view.heading - yaw in -22f..-15f)
+            assertTrue(turn.view.heading - yaw in 15f..26f)
+            assertTrue(turn.view.heading-menu.view.heading > 32f)
+        }
     }
 
     @Test fun retreatUsesReachableFloorInsteadOfFurnitureOrWall() {

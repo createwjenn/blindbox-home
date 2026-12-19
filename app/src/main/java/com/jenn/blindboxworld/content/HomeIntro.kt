@@ -40,8 +40,8 @@ private val pages = listOf(
         "Look at a spot and pinch to click to move there or select.",
         "Eye tracking and hand gestures are super convenient to use in this app! Same techniques apply in the character worlds."),
     IntroPage(R.drawable.intro_turn, "Left hand pointing right and right hand pointing left, with directional arrows",
-        "Point to the direction you want to rotate",
-        "Point your fingers clearly to rotate left or right"),
+        "Turn left or right",
+        "Point to either side or move the right stick left or right. You can turn while moving. Look up or down with your head."),
 )
 
 @Composable

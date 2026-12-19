@@ -61,6 +61,10 @@ internal fun legacyFigureDrawDay(unboxed: Collection<Long>, zone: ZoneId = ZoneI
     unboxed.maxOrNull()?.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() }
 
 internal const val EXTRA_DRAW_COST = 20
+internal const val DUPLICATE_COINS = 5
+
+internal fun DrawPrize.isDuplicateFigure(collected: Set<String>) =
+    this is DrawPrize.Figure && id in collected
 
 /** Slot gestures can only pay for the daily draw. Additional draws require the exchange button. */
 internal fun drawCost(lastDay: String?, today: String, exchange: Boolean, balance: Int, hasCharacter: Boolean = true): Int? {

@@ -55,8 +55,16 @@ internal class ValleyLake(data: DataInputStream, private val capture: WaterCaptu
         shade(0f, SwimWake())
     }
 
-    override fun shade(seconds: Float, wake: SwimWake) {
-        eye()?.let { lastEye = it }
+    // Cattle read only completed water frames. Allocate a separate view only when requested.
+    private var published: FloatArray? = null
+    fun surfaceForCattle(): FloatArray = published ?: positions.copyOf().also { published = it }
+    fun publishSurface() { published?.let { positions.copyInto(it) } }
+    fun sampleEye() = eye()
+
+    override fun shade(seconds: Float, wake: SwimWake) = shadeAt(seconds, wake, sampleEye())
+
+    fun shadeAt(seconds: Float, wake: SwimWake, view: Vector3?) {
+        if (view != null) lastEye = view
         val moving = wake.moving
         if (wake.immersion > 0f && seconds-lastContact >= (if (moving) .23f else .65f)) {
             contactX[nextContact] = wake.x
@@ -72,8 +80,11 @@ internal class ValleyLake(data: DataInputStream, private val capture: WaterCaptu
             val a = 3.1f*x+1.9f*z-2.2f*seconds
             val b = 2.7f*z-1.5f*x+1.54f*seconds
             val c = 8.4f*x-5.7f*z-3.9f*seconds+.85f*sin(b)
-            var nx = .033f*cos(a)-.016f*cos(b)+.018f*cos(c)
-            var nz = .021f*cos(a)+.028f*cos(b)-.014f*cos(c)
+            val ca = cos(a)
+            val cb = cos(b)
+            val cc = cos(c)
+            var nx = .033f*ca-.016f*cb+.018f*cc
+            var nz = .021f*ca+.028f*cb-.014f*cc
             var windLift = 0f
             if (capture == WaterCapture.VILLA) {
                 // Fine capillary waves bend the treeline reflection between the longer swells.

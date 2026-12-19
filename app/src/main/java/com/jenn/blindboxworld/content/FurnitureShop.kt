@@ -47,7 +47,7 @@ internal fun RoomShopIcon(onClick: () -> Unit) {
 
 @Composable
 private fun ShopControl(label: String, selected: Boolean = false, enabled: Boolean = true, click: () -> Unit) {
-    Button(onClick = click, enabled = enabled, modifier = Modifier.height(43.dp),
+    Button(onClick = click, enabled = enabled, modifier = Modifier.height(43.dp).spatialHoverEffect(),
         shape = RoundedCornerShape(100.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) paper else controlGlass,

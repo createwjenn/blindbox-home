@@ -36,7 +36,7 @@ internal suspend fun preparePrizePackage(holder: Entity, prize: DrawPrize): Priz
 
 /** A head-aligned little stage, independent of the room and its blurred background. */
 internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: PrizePackage, reward: Entity,
-                                  sfx: Sfx, pulse: () -> Unit, afterReveal: suspend (Entity,Entity) -> Unit) {
+                                  sfx: Sfx, pulse: () -> Unit, alreadyOwned: Boolean, afterReveal: suspend (Entity,Entity) -> Unit) {
     val stage = Entity().apply { components.set(TransformComponent()); place(0f, 0f, -1.30f) }
     val packaging = prepared.body
     val pieces = prepared.pieces
@@ -87,7 +87,24 @@ internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: Priz
         packaging.enabled = false
         sfx.play(reward, (prize as? DrawPrize.Figure)?.let { infoOf(it.id).rarity.sfx } ?: "reveal_rare")
         pulse()
-        delay(1800)
+        if (prize is DrawPrize.Wearable) {
+            val message = if (alreadyOwned) "Already in your accessory library" else "Added to your accessory library"
+            val sign = RoomSign(stage, "accessoryReceipt", .91f, .16f)
+            try {
+                sign.entity.place(0f, -.31f, .08f)
+                sign.entity.components.set(com.pico.spatial.core.ecs.AccessibilityComponent(prize.item.name, message)
+                    .apply { isAccessibilityElement = true })
+                sign.show(message) { accessoryReceiptImage(prize.item.name, message) }
+                delay(1900)
+                tween(.48f) { t ->
+                    val opacity = 1f - easeInOut(t)
+                    reward.setOpacity(opacity)
+                    sign.entity.setOpacity(opacity)
+                }
+            } finally {
+                sign.close()
+            }
+        } else delay(1800)
         afterReveal(stage,reward)
     } finally {
         if (reward.valid && reward.getParent() == stage) reward.removeFromParent()
@@ -95,19 +112,22 @@ internal suspend fun presentPrize(head: Entity, prize: DrawPrize, prepared: Priz
     }
 }
 
-/** Both endpoints are in loft coordinates once the display stand is in view. */
-internal suspend fun flyAccessoryToStand(reward: Entity, target: Vector3, sfx: Sfx) {
-    val origin = reward.pos()
-    val size = reward.components.get(TransformComponent::class.java)?.scaleVector?.x ?: .53f
-    val tilt = if (target.x >= origin.x) -15f else 15f
-    sfx.play(reward,"whoosh",.65f)
-    tween(.86f) { progress ->
-        val t = easeInOut(progress)
-        val arc = 4f*t*(1f-t)
-        reward.place(origin.x+(target.x-origin.x)*t,
-            origin.y+(target.y-origin.y)*t+.12f*arc,
-            origin.z+(target.z-origin.z)*t+.085f*arc,
-            size*(1f-t)+.007f*t, yaw=tilt*arc)
+/** The reveal stage owns the burst. The interactive machine coin stays in its slot. */
+internal suspend fun burstIntoCoins(stage: Entity, reward: Entity, sfx: Sfx) {
+    val template = Entity.loadSuspend("asset://props/coin.glb")
+    val coins = List(DUPLICATE_COINS) { i ->
+        val coin = if (i == 0) template else template.clone(Entity.CloneOptions(true, true))
+        coin?.apply { enabled = false; stage.addChild(this) }
     }
-    reward.enabled=false
+    sfx.play(reward, "spark_catch", .6f)
+    reward.enabled = false
+    tween(.72f) { t ->
+        val radius = .34f * easeOut(t)
+        coins.forEachIndexed { i, coin ->
+            val angle = i * 2f * kotlin.math.PI.toFloat() / coins.size
+            coin?.enabled = true
+            coin?.place(radius * sin(angle), radius * kotlin.math.cos(angle) + .15f*t - .4f*t*t,
+                .10f, 2.2f * (1f - t*t).coerceAtLeast(.001f), yaw = 360f*t, pitch = 90f)
+        }
+    }
 }

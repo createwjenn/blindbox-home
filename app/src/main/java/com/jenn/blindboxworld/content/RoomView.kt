@@ -1,5 +1,6 @@
 package com.jenn.blindboxworld.content
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -115,7 +116,7 @@ internal fun Entity.alignView(view: LoftView, pose: HMDPose?): Float {
 /** Scroll input is accumulated between render frames. The emulator can also dolly the tracked head. */
 internal object ViewZoom {
     private var distance = 0f
-    @Synchronized fun scroll(ticks: Float) { distance = (distance + ticks * .30f).coerceIn(-3f, 3f) }
+    @Synchronized fun scroll(ticks: Float) { distance = (distance + ticks * .75f).coerceIn(-3f, 3f) }
     @Synchronized fun clear() { distance = 0f }
     @Synchronized fun advance(dt: Float): Float {
         val step = distance.coerceIn(-3.5f * dt, 3.5f * dt)
@@ -124,7 +125,7 @@ internal object ViewZoom {
     }
 }
 
-private fun axis(value: Float) = sign(value) * ((abs(value) - .16f) / .84f).coerceIn(0f, 1f)
+internal fun axis(value: Float) = sign(value) * ((abs(value) - .16f) / .84f).coerceIn(0f, 1f)
 
 internal enum class Interior(val x: ClosedFloatingPointRange<Float>, val y: ClosedFloatingPointRange<Float>,
                              val z: ClosedFloatingPointRange<Float>) {
@@ -138,17 +139,12 @@ private fun moveViewer(root: Entity, from: Vector3, to: Vector3) {
     transform.setPosition(root.pos() + transform.quaternion.rotateVector(from - to))
 }
 
-/** Apply pitch about the horizontal axis of the tracked view, including when looking sideways. */
-private fun viewRotation(yaw: Float, headYaw: Float, pitch: Float): Quat =
-    EulerAngles(0f, headYaw, 0f).toQuat() * EulerAngles(pitch, 0f, 0f).toQuat() *
-        EulerAngles(0f, yaw - headYaw, 0f).toQuat()
-
 internal data class WorldCamera(val rotation: Quat, val position: Vector3)
 
 internal data class WorldViewAnchor(val position: Vector3, val heading: Float) {
-    fun rotation(orbitYaw: Float) = viewRotation(heading + orbitYaw, heading, WORLD_FOLLOW_PITCH)
+    fun rotation(orbitYaw: Float) = EulerAngles(0f, heading + orbitYaw, 0f).toQuat()
 
-    // The focus always maps to the same physical point. Guardrails constrain the walker.
+    // Nominal framing before testing the tracked eyes against the capture boundary.
     fun follow(orbitYaw: Float, focus: Vector3): WorldCamera {
         val turn = rotation(orbitYaw)
         return WorldCamera(turn, position - turn.rotateVector(focus))
@@ -157,8 +153,40 @@ internal data class WorldViewAnchor(val position: Vector3, val heading: Float) {
 
 internal fun worldViewAnchor(eye: Vector3, headInRoot: Quat): WorldViewAnchor {
     val heading = headInRoot.horizontalHeading()
-    val (dx, dz) = rotY(0f, -FOLLOW_DISTANCE, heading)
-    return WorldViewAnchor(eye + Vector3(dx, 0f, dz), heading)
+    // Place the character below eye level without rotating the horizon or the tracked head.
+    val horizontal = kotlin.math.sqrt(FOLLOW_DISTANCE * FOLLOW_DISTANCE - FOCUS_DROP * FOCUS_DROP)
+    val (dx, dz) = rotY(0f, -horizontal, heading)
+    return WorldViewAnchor(eye + Vector3(dx, -FOCUS_DROP, dz), heading)
+}
+
+internal const val MAX_WORLD_LOOK_DOWN = 45f
+
+/** A level gaze leaves the original yaw-only frame untouched. The boom rises around
+ * the actor as the player looks down. Only the part beyond either limit is removed,
+ * around the current eye, so leaning, turning and roll stay under head tracking. */
+internal fun WorldViewAnchor.trackedFollow(orbitYaw: Float, focus: Vector3, eye: Vector3,
+                                           head: Quat): WorldCamera {
+    val forward = head.rotateVector(Vector3(0f, 0f, -1f))
+    val pitch = Math.toDegrees(atan2(forward.y, hypot(forward.x, forward.z)).toDouble()).toFloat()
+    val clamped = pitch.coerceIn(-MAX_WORLD_LOOK_DOWN, 0f)
+    val level = follow(orbitYaw, focus)
+    var position = level.position
+    if (clamped < 0f) {
+        // Ease the initial framing offset out toward the downward limit. At 45°
+        // the player looks directly at the character, at the original boom length.
+        val initial = kotlin.math.asin(FOCUS_DROP / FOLLOW_DISTANCE)
+        val angle = initial + (-clamped / MAX_WORLD_LOOK_DOWN) *
+            (Math.toRadians(MAX_WORLD_LOOK_DOWN.toDouble()).toFloat() - initial)
+        val rise = FOLLOW_DISTANCE * kotlin.math.sin(angle) - FOCUS_DROP
+        val closer = kotlin.math.sqrt(FOLLOW_DISTANCE * FOLLOW_DISTANCE - FOCUS_DROP * FOCUS_DROP) -
+            FOLLOW_DISTANCE * kotlin.math.cos(angle)
+        val (dx,dz) = rotY(0f, closer, heading)
+        position += Vector3(dx, -rise, dz)
+    }
+    if (pitch == clamped) return WorldCamera(level.rotation, position)
+    val yaw = EulerAngles(0f, head.horizontalHeading(), 0f).toQuat()
+    val excess = yaw * EulerAngles(pitch - clamped, 0f, 0f).toQuat() * yaw.conjugate()
+    return WorldCamera(excess * level.rotation, eye + excess.rotateVector(position - eye))
 }
 
 /** Local attachment pose on a turning, uniformly scaled character rig. */
@@ -170,7 +198,7 @@ internal fun characterCardPose(rigRotation: Quat, rigScale: Float, height: Float
 }
 
 private const val WALK_SPEED = 1.9f
-private const val TURN_SPEED = 80f
+internal const val TURN_SPEED = 80f
 
 internal class RoomMotion {
     var trackedController: ControllerTrackingProvider? = null
@@ -181,7 +209,7 @@ internal class RoomMotion {
         internal set
     var heading: Float = 0f
         private set
-    var goal: FloorPoint? = null
+    var goal by mutableStateOf<FloorPoint?>(null)
         private set
     var lastArrival: FloorPoint? = null
         private set
@@ -203,21 +231,15 @@ internal class RoomMotion {
     // every frame would rotate the loft against someone looking over their shoulder.
     var goalHeading: Float? = null
         private set
-    private var stationTurnRemaining = 0f
-    private var arrivalFocus: RoomSpot? = null
-    val framingTurnComplete get() = stationTurnRemaining == 0f && arrivalFocus == null
+    private var stationTurnRemaining by mutableStateOf(0f)
+    private var arrivalFocus by mutableStateOf<RoomSpot?>(null)
+    val framingTurnComplete by derivedStateOf { stationTurnRemaining == 0f && arrivalFocus == null }
+    // Keep following the accepted route while rejecting new presses, including
+    // the final turn in place and the second half of a comfort fade.
+    val routeActive get() = goal != null || !framingTurnComplete
     private var stationHeadYaw: Float? = null
-    var homeFraming = false
-        private set
-
-    fun returnHome() {
-        homeFraming = walkTo(doorwayView.x, doorwayView.z, doorwayView.heading)
-    }
-
-    fun finishHomeFraming() { homeFraming = false }
-
     fun walkTo(x: Float, z: Float, facing: Float? = null, focusOnArrival: RoomSpot? = null): Boolean {
-        homeFraming = false
+        if (routeActive) return false
         val from = position ?: return false
         val target = FloorPoint(x, z)
         if (!x.isFinite() || !z.isFinite() || !RoomFloor.isWalkable(target)) return false
@@ -246,13 +268,11 @@ internal class RoomMotion {
         stationHeadYaw = null
         goalHeading = null
         clearSteps()
-        homeFraming = false
         observe(target, facing)
         arrived(target)
     }
 
     fun cancelWalk() {
-        homeFraming = false
         goalHeading = null
         arrivalFocus = null
         stationTurnRemaining = 0f
@@ -291,7 +311,7 @@ internal class RoomMotion {
 
     /** Discrete equivalents for accessible clicks and directional pad taps. */
     fun nudge(x: Float = 0f, forward: Float = 0f, turn: Float = 0f): Boolean {
-        if (position == null) return false
+        if (position == null || routeActive) return false
         cancelWalk()
         status = if (turn != 0f) "Turning" else "Stepping"
         reportManualStop = true
@@ -305,17 +325,30 @@ internal class RoomMotion {
 
     var handTurn = 0
 
+    /** Pause virtual travel without losing the origin needed by explicit menu actions. */
+    fun park(at: FloorPoint, facing: Float) {
+        cancelWalk()
+        analogMoving = false
+        ViewZoom.clear()
+        observe(at, facing)
+    }
+
     internal fun controls(dt: Float, enableTurn: Boolean): StickAxes {
         val axes = input.sample()
-        val x = axis(axes.x)
-        val forward = axis(axes.forward)
-        val turn = if (enableTurn) (axis(axes.turn) + axes.pan + handTurn*POINT_TURN_RATE/TURN_SPEED).coerceIn(-1f, 1f) else 0f
-        val tilt = if (enableTurn) (axes.tilt + axis(input.zoomAxis)).coerceIn(-1f,1f) else 0f
-        val zoom = 0f // The right stick controls view pitch in the room, not forward motion.
-        val wheel = ViewZoom.advance(dt)
-        val walking = x != 0f || forward != 0f || turn != 0f || tilt != 0f || zoom != 0f || wheel != 0f
-        if (walking) {
-            cancelWalk()
+        val following = routeActive
+        val x = if (following) 0f else axis(axes.x)
+        val forward = if (following) 0f else axis(axes.forward)
+        val turn = if (enableTurn) worldTurn(axes, handTurn, dt) else 0f
+        if (following) ViewZoom.clear()
+        val wheel = if (following) 0f else ViewZoom.advance(dt)
+        val walking = x != 0f || forward != 0f || wheel != 0f || turn != 0f
+        if (turn != 0f) {
+            // Looking around during a routed walk releases auto-facing, not the destination.
+            stationTurnRemaining = 0f
+            arrivalFocus = null
+            goalHeading = null
+        }
+        if (walking && goal == null) {
             if (!analogMoving) status = "Moving"
             reportManualStop = true
         }
@@ -326,9 +359,8 @@ internal class RoomMotion {
         val sf = stepForward.coerceIn(-stride, stride)
         val st = stepTurn.coerceIn(-rotation, rotation)
         stepX -= sx; stepForward -= sf; stepTurn -= st
-        val combined = (forward + zoom).coerceIn(-1f, 1f)
-        val length = hypot(x, combined).coerceAtLeast(1f)
-        return StickAxes(x * stride / length + sx, combined * stride / length + sf + wheel, turn * rotation + st, tilt = tilt * 55f * dt)
+        val length = hypot(x, forward).coerceAtLeast(1f)
+        return StickAxes(x * stride / length + sx, forward * stride / length + sf + wheel, turn + st)
     }
 
     internal fun observe(at: FloorPoint, facing: Float) {
@@ -383,6 +415,7 @@ internal class RoomMotion {
 internal suspend fun navigateInterior(
     root: Entity, interior: Interior, rootYaw: () -> Float, pose: () -> HMDPose?,
     motion: RoomMotion = RoomMotion(), onYawChanged: (Float) -> Unit = {}, onStepBack: () -> Unit = {},
+    navigationAllowed: () -> Boolean = { true },
     comfort: () -> Boolean = { false }, transition: suspend (() -> Unit) -> Unit = { it() },
 ) {
     val provider = runCatching { ControllerTrackingProvider() }.getOrNull()
@@ -397,7 +430,6 @@ internal suspend fun navigateInterior(
         var previous = withFrameNanos { it }
         var lastRoot: Vector3? = null
         var lastYaw = 0f
-        var pitch = 0f
         while (true) {
             val now = withFrameNanos { it }
             val resumed = now - previous > 1_000_000_000L
@@ -405,7 +437,8 @@ internal suspend fun navigateInterior(
             previous = now
             if (!root.valid) break
             val head = pose()
-            if (motion.input.takeExit() && head != null) onStepBack()
+            // A modal deliberately suspends locomotion, but B must still dismiss it.
+            if (motion.input.takeExit()) { onStepBack(); continue }
             if (head == null) {
                 motion.position = null
                 motion.cancelWalk()
@@ -414,12 +447,18 @@ internal suspend fun navigateInterior(
                 continue
             }
             var yaw = rootYaw()
+            if (!navigationAllowed()) {
+                val eye = root.convertPositionFrom(head.position, null)
+                motion.park(FloorPoint(eye.x, eye.z), head.headingDegrees() - yaw)
+                lastYaw = yaw
+                lastRoot = root.pos()
+                continue
+            }
             if (resumed && interior == Interior.LOFT) {
                 // The tracking origin can move when the headset wakes on a different surface.
                 val last = motion.position
                 if (last != null) {
                     yaw = root.alignView(LoftView(last.x, doorwayView.y, last.z, motion.heading), head)
-                    pitch = 0f
                     onYawChanged(yaw)
                 }
             }
@@ -446,10 +485,9 @@ internal suspend fun navigateInterior(
                     val currentHead = pose() ?: head
                     val height = root.convertPositionFrom(currentHead.position, null).y
                     val newYaw = root.alignView(LoftView(comfortTarget.x, height, comfortTarget.z, facing), currentHead)
-                    pitch = 0f
                     onYawChanged(newYaw)
-                    motion.completeComfortTravel(comfortTarget, facing)
                 }
+                if (motion.goal == comfortTarget) motion.completeComfortTravel(comfortTarget, facing)
                 lastYaw = rootYaw()
                 lastRoot = root.pos()
                 previous = withFrameNanos { it }
@@ -457,12 +495,10 @@ internal suspend fun navigateInterior(
             }
             val controls = motion.controls(dt, inLoft)
             val turn = controls.turn + motion.steerTowardStation(head.headingDegrees(), dt, head.headingDegrees()-yaw)
-            val level = if (motion.homeFraming) pitch.coerceIn(-55f * dt, 55f * dt) else 0f
-            if (turn != 0f || controls.tilt != 0f || level != 0f) {
+            if (turn != 0f) {
                 // Turn the room around the tracked eyes, preserving the viewer's local position.
                 yaw = (yaw + turn) % 360f
-                pitch = (pitch - controls.tilt - level).coerceIn(-55f, 65f)
-                root.components[TransformComponent::class.java]?.setQuaternion(viewRotation(yaw, head.headingDegrees(), pitch))
+                root.components[TransformComponent::class.java]?.setEulerAngles(EulerAngles(0f, yaw, 0f))
                 moveViewer(root, root.convertPositionFrom(head.position, null), local)
                 onYawChanged(yaw)
             }
@@ -473,11 +509,7 @@ internal suspend fun navigateInterior(
                 dx != 0f || dz != 0f -> RoomFloor.step(from, dx, dz)
                 else -> from
             }
-            val height = if (motion.homeFraming)
-                local.y + (doorwayView.y - local.y).coerceIn(-dt, dt) else local.y
-            moveViewer(root, local, Vector3(next.x, height.coerceIn(interior.y), next.z))
-            if (motion.homeFraming && motion.goal == null && pitch == 0f && abs(height - doorwayView.y) < .001f)
-                motion.finishHomeFraming()
+            moveViewer(root, local, Vector3(next.x, local.y.coerceIn(interior.y), next.z))
             motion.observe(next, head.headingDegrees() - yaw)
             lastYaw = yaw
             lastRoot = root.pos()
@@ -493,102 +525,63 @@ internal suspend fun navigateInterior(
     }
 }
 
-internal const val WORLD_FOLLOW_PITCH = 45f
+internal const val FOCUS_DROP = .82f
 internal const val WORLD_FOCUS_HEIGHT = ACTOR_HEIGHT * .65f
 
-/** Timed easing reaches each villa detent even if the headset drops a frame. */
-internal class VillaCameraPan(initial: Float) {
-    var shown = initial.mod(360f)
-        private set
-    private var target = shown
-    private var start = shown
-    private var arc = 0f
-    private var elapsed = 0f
-    private var duration = 0f
-
-    fun advance(request: Float, seconds: Float): Float {
-        val next = request.mod(360f)
-        if (next != target) {
-            start = shown
-            target = next
-            arc = (target - start + 180f).mod(360f) - 180f
-            duration = (.34f * abs(arc) / 45f).coerceIn(.12f,.85f)
-            elapsed = 0f
-        }
-        elapsed += seconds
-        if (elapsed >= duration) shown = target
-        else {
-            val t = elapsed/duration
-            shown = (start + arc*t*t*(3f-2f*t)).mod(360f)
-        }
-        return shown
-    }
-}
-
-/** Orbit a ground-relative focus. Head tracking stays independent of the virtual camera. */
-internal suspend fun followWorldActor(root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain,
-                                      pose: () -> HMDPose?, input: CourtyardInput, figure: String,
-                                      walker: () -> WorldWalker?, round: () -> Int, onFramed: () -> Unit, updateCard: (Quat) -> Unit) {
-    val transform = garden.components[TransformComponent::class.java] ?: return
+/** Advance immediately after the actor in the same spatial update. */
+internal fun worldFollower(
+    root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain, input: CourtyardInput,
+    onFramed: () -> Unit, updateCard: (Quat) -> Unit,
+): (HMDPose, Float, WorldWalker) -> Unit {
+    val transform = checkNotNull(garden.components[TransformComponent::class.java])
     var opening: WorldViewAnchor? = null
-    var shownYaw = input.orbitYaw
-    var villaPan = if (figure == "tung-tung-tung") VillaCameraPan(shownYaw) else null
-    var currentRound = round()
     var followGround: Float? = null
+    var clearance = 1f
     var framed = false
-    var previous = withFrameNanos { it }
-    ViewZoom.clear()
-    try {
-        while (true) {
-            val now = withFrameNanos { it }
-            val frameSeconds = ((now - previous) * 1e-9f).coerceAtLeast(0f)
-            val dt = frameSeconds.coerceAtMost(.05f)
-            previous = now
-            val head = pose() ?: continue
-            val eyeInRoot = root.convertPositionFrom(head.position, null)
-            val anchor = opening ?: worldViewAnchor(eyeInRoot, root.convertRotationFrom(head.rotation, null))
-                .also { opening = it }
-            val checkView = WorldVerification.view
-            if (checkView != null && WorldVerification.active) {
-                val view = EulerAngles(0f,checkView.yaw,0f).toQuat() * EulerAngles(checkView.pitch,0f,0f).toQuat()
-                val orientation = root.convertRotationFrom(head.rotation,null) * view.conjugate()
-                updateCard(view)
-                transform.setQuaternion(orientation)
-                transform.setPosition(eyeInRoot-orientation.rotateVector(terrain.origin+checkView.eye*WORLD_SCALE))
-                continue
-            }
-            val at = actor.pos()
-            val currentWalker = walker()
-            val ground = currentWalker?.let { terrain.origin.y + it.support * WORLD_SCALE } ?: terrain.actorStart.y
-            val roundId = round()
-            if (currentRound != roundId) {
-                currentRound = roundId
-                shownYaw = input.orbitYaw
-                if (villaPan != null) villaPan = VillaCameraPan(shownYaw)
-                followGround = null
-            }
-            // Follow the terrain, independent of the animated rig, jumps and individual stair risers.
-            val prior = followGround ?: ground
-            val height = if (abs(ground-prior) < .001f) ground
-                else prior + ((ground-prior) * (1f-kotlin.math.exp(-9f*dt))).coerceIn(-3f*dt,3f*dt)
-            followGround = height
-            val inspection = WorldVerification.focus
-            val focus = inspection ?: Vector3(at.x, height + WORLD_FOCUS_HEIGHT, at.z)
-            // World yaw comes first, so the orbit always lies in the ground plane.
-            val remaining = (input.orbitYaw - shownYaw + 180f).mod(360f) - 180f
-            val step = remaining * (1f - kotlin.math.exp(-14f * dt))
-            shownYaw = villaPan?.advance(input.orbitYaw,frameSeconds) ?: if (abs(remaining) < .10f) input.orbitYaw
-                else (shownYaw + step.coerceIn(-150f * dt, 150f * dt)).mod(360f)
-            input.cameraOrbitMoving = abs((input.orbitYaw-shownYaw+180f).mod(360f)-180f) > .25f
-            val camera = anchor.follow(shownYaw, focus)
-            // Face the virtual orbit camera. Physical head turns only change the player’s view.
-            transform.setQuaternion(camera.rotation)
-            transform.setPosition(camera.position)
-            updateCard(camera.rotation.conjugate() * EulerAngles(0f, anchor.heading, 0f).toQuat())
-            if (!framed) {
-                framed = true
-                onFramed()
-            }
+    var lastYaw = input.orbitYaw
+    return frame@{ head, dt, walker ->
+        val eyeInRoot = root.convertPositionFrom(head.position, null)
+        val tracked = root.convertRotationFrom(head.rotation, null)
+        val anchor = opening ?: worldViewAnchor(eyeInRoot, tracked)
+            .also { opening = it }
+        val checkView = WorldVerification.view
+        if (checkView != null && WorldVerification.active) {
+            val view = EulerAngles(0f,checkView.yaw,0f).toQuat() * EulerAngles(checkView.pitch,0f,0f).toQuat()
+            val orientation = root.convertRotationFrom(head.rotation,null) * view.conjugate()
+            updateCard(view)
+            transform.setQuaternion(orientation)
+            transform.setPosition(eyeInRoot-orientation.rotateVector(terrain.origin+checkView.eye*WORLD_SCALE))
+            return@frame
         }
-    } finally { input.cameraOrbitMoving = false; ViewZoom.clear() }
+        val at = actor.pos()
+        val ground = terrain.origin.y + walker.support * WORLD_SCALE
+        // Follow the terrain, independent of the animated rig, jumps and individual stair risers.
+        val prior = followGround ?: ground
+        val height = if (abs(ground-prior) < .001f) ground
+            else prior + ((ground-prior) * (1f-kotlin.math.exp(-9f*dt))).coerceIn(-3f*dt,3f*dt)
+        followGround = height
+        val inspection = WorldVerification.focus
+        val focus = inspection ?: Vector3(at.x, height + WORLD_FOCUS_HEIGHT, at.z)
+        input.cameraOrbitMoving = input.orbitYaw != lastYaw
+        lastYaw = input.orbitYaw
+        val camera = anchor.trackedFollow(input.orbitYaw, focus, eyeInRoot, tracked)
+        // Include physical leaning in the requested eye position. Pull in before
+        // crossing a gap, then ease back out to the normal 3.2 m follow distance.
+        val wanted = camera.rotation.conjugate().rotateVector(eyeInRoot - camera.position) - focus
+        val limit = if (inspection != null) 1f else terrain.cameraFraction(walker.cellIndex,
+            walker.x, walker.z, wanted.x / WORLD_SCALE, wanted.z / WORLD_SCALE)
+        clearance = minOf(limit, clearance + dt * .85f)
+        val correction = if (clearance == 1f) Vector3.ZERO else
+            camera.rotation.rotateVector(wanted * (1f - clearance))
+        transform.setQuaternion(camera.rotation)
+        transform.setPosition(camera.position + correction)
+        val depression = atan2(wanted.y - FOCUS_DROP, hypot(wanted.x, wanted.z))
+        val faceViewer = EulerAngles(-Math.toDegrees(depression.toDouble()).toFloat(), 0f, 0f).toQuat()
+        updateCard(anchor.rotation(input.orbitYaw).conjugate() *
+            EulerAngles(0f, anchor.heading, 0f).toQuat() * faceViewer)
+        if (!framed) {
+            framed = true
+            onFramed()
+        }
+    }
 }

@@ -147,15 +147,21 @@ class StationApproachTest {
         assertNotNull(motion.goal)
     }
 
-    @Test fun ordinaryTapPreservesHeadingAndUserSteeringInterruptsStationTurn() {
+    @Test fun ordinaryTapFinishesBeforeAStationTripAndHeadTurningStillReleasesAutoFacing() {
         val m = RoomMotion()
         m.observe(FloorPoint(doorwayView.x, doorwayView.z), -15f)
         assertTrue(m.walkTo(-1.50f, 2.3f))
         assertEquals(0f, m.steerTowardStation(-15f,.02f), 0f)
         val target = stationView(RoomSpot(0f,0f,ISLAND_Z), false)
+        assertFalse(m.walkTo(target.x, target.z, target.heading))
+        val first = m.follow(m.position!!, 10f)
+        assertEquals(FloorPoint(-1.50f, 2.3f), m.lastArrival)
+        m.observe(first,-15f)
         assertTrue(m.walkTo(target.x, target.z, target.heading))
         assertTrue(m.steerTowardStation(-15f,.02f) < 0f)
-        m.nudge(forward = 1f)
-        assertEquals(0f, m.steerTowardStation(-14f,.02f), 0f)
+        assertFalse(m.nudge(forward = 1f))
+        assertTrue(m.steerTowardStation(-14f,.02f) < 0f)
+        assertEquals(0f, m.steerTowardStation(-8f,.02f), 0f)
+        assertEquals(FloorPoint(target.x, target.z),m.goal)
     }
 }

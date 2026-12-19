@@ -7,11 +7,11 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 
-/** Collision-free edges leave the world-space confirmation control accessible. */
-internal class PlacementOutline(parent: Entity, item: Furnishing, pose: DecorPose) {
+/** The active placement frame has no hit target. Only Place here commits it. */
+internal class PlacementOutline(parent: Entity, item: Furnishing, pose: DecorPose, clear: Boolean) {
     private val root = Entity()
     private val mesh = MeshResource.createBox(Vector3.ONE, 0f)
-    private val material = glowMaterial(Color4(.90f,.94f,1f,1f))
+    private val material = glowMaterial(if (clear) Color4(.90f,.94f,1f,1f) else Color4(1f,.24f,.13f,1f))
     init {
         root.components.set(TransformComponent())
         parent.addChild(root)
@@ -29,6 +29,12 @@ internal class PlacementOutline(parent: Entity, item: Furnishing, pose: DecorPos
         }
         // The short tab marks the front, including on a square footprint after a half turn.
         if (!item.wall) edge(0f,h*.5f,d*.5f+.06f,.045f,.025f,.12f)
+        else when (pose.wallTurns) {
+            0 -> edge(0f,h*.5f,d*.5f,.08f,.035f,.018f)
+            1 -> edge(-w*.5f,0f,d*.5f,.035f,.08f,.018f)
+            2 -> edge(0f,-h*.5f,d*.5f,.08f,.035f,.018f)
+            3 -> edge(w*.5f,0f,d*.5f,.035f,.08f,.018f)
+        }
         for (i in listOf(-.5f,.5f)) for (j in listOf(-.5f,.5f)) {
             edge(0f,i*h,j*d,w,.012f,.012f)
             edge(i*w,0f,j*d,.012f,h,.012f)

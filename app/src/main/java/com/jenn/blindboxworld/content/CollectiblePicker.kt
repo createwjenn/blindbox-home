@@ -72,7 +72,7 @@ internal fun CollectiblePicker(
                     PageArrow(true, page + 1 < pageCount) { onPage(page + 1) }
                     Spacer(Modifier.width(14.dp))
                 }
-                Button(onClick = onClose, modifier = Modifier.height(42.dp),
+                Button(onClick = onClose, modifier = Modifier.height(42.dp).spatialHoverEffect(),
                     colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
                     Text("Close", fontSize = 17.sp)
                 }
@@ -88,7 +88,7 @@ internal fun CollectiblePicker(
                                     Text("On display", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             } else {
-                                Button(onClick = { onSelect(id) }, modifier = Modifier.size(CARD_WIDTH.dp, 44.dp)
+                                Button(onClick = { onSelect(id) }, modifier = Modifier.size(CARD_WIDTH.dp, 44.dp).spatialHoverEffect()
                                     .semantics { contentDescription = "Display ${nameOf(id)}" },
                                     colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = collectionCaption)) {
                                     Text("Display", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -106,7 +106,7 @@ internal fun CollectiblePicker(
 private fun PageArrow(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val description = if (forward) "Next page" else "Previous page"
     Button(onClick = onClick, enabled = enabled,
-        modifier = Modifier.height(42.dp).semantics { contentDescription = description },
+        modifier = Modifier.height(42.dp).then(if (enabled) Modifier.spatialHoverEffect() else Modifier).semantics { contentDescription = description },
         colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
         Canvas(Modifier.size(19.dp)) {
             val x = if (forward) .35f else .65f

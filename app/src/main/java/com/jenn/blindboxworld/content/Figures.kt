@@ -21,7 +21,7 @@ data class FigureInfo(
         "bananito" -> -98f // Face the open beach between the stands.
         "tralalero-tralala" -> -53f // Look along the blue channel through the rock arch.
         "ballerina-capuccina" -> 8f // Down the carpeted flight toward the library.
-        "strawberlina" -> 37.230152f // Captured character heading for the castle landing.
+        "strawberlina" -> 46f // Look down the garden path toward the cove.
         else -> 0f
     }
     val alwaysSwimming get() = id == "tralalero-tralala"

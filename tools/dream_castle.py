@@ -7,34 +7,10 @@ at the head of the staircase. The reference panorama is indexed at 1200x600.
 from math import atan2, cos, pi, sin, tau
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 from scipy import ndimage
 from villa_rooms import Room
 from villa_hillside import Geometry
-from refine_dream_house import spherical_uv
-
-
-def replaceable_faces(positions, indices):
-    """Remove captured architecture only, excluding the stairs and far canopy."""
-    silhouettes = [
-        ([(680,343),(697,332),(704,322),(694,316),(712,296),(737,276),
-          (744,253),(755,247),(763,260),(773,259),(785,281),(815,313),
-          (808,324),(809,332),(837,339),(840,365),(829,397),(809,395),
-          (802,387),(760,400),(714,393),(691,386),(677,364)], .98, 3.48),
-        ([(550,281),(568,261),(582,239),(604,241),(610,251),(624,253),
-          (637,239),(644,239),(648,252),(659,256),(668,282),(664,312),
-          (668,323),(664,358),(638,360),(621,353),(605,358),(595,355),
-          (587,349),(568,345),(558,326),(552,319),(551,295)], 2.15, 4.35)
-    ]
-    points = positions[indices].mean(1)
-    uv = (spherical_uv(points) * (1200,600)).astype(int)
-    radius = np.linalg.norm(points,axis=1)
-    remove = np.zeros(len(indices),bool)
-    for outline,near,far in silhouettes:
-        mask = Image.new('L',(1200,600))
-        ImageDraw.Draw(mask).polygon(outline,fill=255)
-        remove |= np.asarray(mask)[uv[:,1].clip(0,599),uv[:,0]%1200].astype(bool) & (radius>near) & (radius<far)
-    return remove
 
 
 def materials(panorama):
@@ -58,10 +34,8 @@ def materials(panorama):
             'baluster':paint((221,186,134),wood),'trim':paint((250,226,178),wood*.55),
             'shingles':paint((193,63,69),roof),'rafters':paint((125,77,48),wood),
             'rosewood':paint((172,100,63),wood),'leaf':paint((86,139,60),stucco*1.5),
-            'berry':paint((206,45,47),stucco),'seed':paint((250,202,108),stucco),
             'door':crop((747,311,778,352)), 'shadow':paint((66,65,45),stucco),
             'shutter':paint((137,92,60),wood),
-            'woodland':crop((102,149,440,531)),
             'moss':paint((97,96,45),7*grain(11)+4*grain(2)+3*grain(.6))}
 
 
@@ -76,20 +50,6 @@ def revolve(room, mat, x,z, profile, segments=48, shade=1., phase=0):
     faces=np.stack((a[:-1,:-1],a[1:,:-1],a[1:,1:],a[:-1,:-1],a[1:,1:],a[:-1,1:]),axis=-1)
     light=np.broadcast_to(shade*(.895+.105*np.cos(angles-.8)),px.shape)
     room.mesh(mat,points.reshape(-1,3),np.stack((u,v),-1).reshape(-1,2),faces,light.ravel())
-
-
-def wooded_bank(room):
-    # This woodland stands behind the footprint lost when the old towers were
-    # cut out. Sample a treed slope from the same panorama, behind every step.
-    theta = np.linspace((.37-.75)*tau, (.81-.75)*tau, 49)
-    phi = np.linspace(.27*pi, .76*pi, 25)
-    t,p = np.meshgrid(theta,phi)
-    r = 7.2 + .31*np.sin(3*t) + .18*np.sin(6*t+p)
-    coords=np.stack((r*np.sin(p)*np.cos(t),r*np.cos(p),r*np.sin(p)*np.sin(t)),axis=-1)
-    u,v=np.meshgrid(np.linspace(0,1,len(theta)),np.linspace(0,1,len(phi)))
-    a=np.arange(t.size).reshape(t.shape)
-    faces=np.stack((a[:-1,:-1],a[1:,:-1],a[1:,1:],a[:-1,:-1],a[1:,1:],a[:-1,1:]),axis=-1)
-    room.mesh('woodland',coords.reshape(-1,3),np.stack((u,v),axis=-1).reshape(-1,2),faces,1.)
 
 
 def terrace_mound(room, x,z, radius,floor,base):
@@ -125,15 +85,19 @@ def terrace(room, x,z, radius, floor, base, count, gap=None):
         if gap and gap[0] < (a+b)/2 < gap[1]:
             continue
         px,pz=x+radius*sin(a),z+radius*cos(a)
-        if j%7==0:
+        if j%5==0:
             revolve(room,'trim',px,pz,[(.018,floor-.006),(.017,floor+.03),(.012,floor+.035),
-                (.012,floor+height),(.02,floor+height+.01),(.017,floor+height+.034),(.003,floor+height+.047)],10)
+                (.012,floor+height),(.02,floor+height+.01),(.017,floor+height+.034),(.003,floor+height+.047)],16)
         else:
             revolve(room,'baluster',px,pz,[(.011,floor-.004),(.012,floor+.019),(.007,floor+.044),
-                (.009,floor+.095),(.007,floor+.117),(.008,floor+height)],9)
+                (.009,floor+.095),(.007,floor+.117),(.008,floor+height)],14)
         # The lower rail is inset so its shadows read through the open slots.
         for level,width in ((.03,.014),(height,.024)):
-            room.beam('trim',(px,floor+level,pz),(x+radius*sin(b),floor+level,z+radius*cos(b)),width,width,1.)
+            def rail(angle):
+                return (x+radius*sin(angle),floor+level,z+radius*cos(angle))
+            mid = (a+b)/2
+            room.beam('trim',rail(a),rail(mid),width,width,1.)
+            room.beam('trim',rail(mid),rail(b),width,width,1.)
 
 
 def door(room,w,bottom,z,height):
@@ -180,11 +144,11 @@ def cottage(room, width, depth, floor, eave, peak, front):
                     for t in np.linspace(0,1,7):
                         uu=u + (.024*sin(pi*t) if u==u1 else 0)
                         ridge=.025-.0026*j
-                        positions.append((uu*xedge,peak+(eave-.026-peak)*uu+ridge,zb+(ze-zb)*(v0+(v1-v0)*t)))
+                        positions.append((uu*xedge,peak+(eave-.026-peak)*uu+ridge+.005*sin(pi*t),zb+(ze-zb)*(v0+(v1-v0)*t)))
                         uv.append((t,(u-u0)/(u1-u0)))
                 faces=[[i,i+7,i+8,i,i+8,i+1] for i in range(6)]
-                shade=.83+.16*((j*11+(k+2)*7)%17)/16
-                room.mesh('shingles',positions,uv,faces,shade)
+                shade=.80+.20*((j*11+(k+2)*7)%17)/16
+                room.mesh('shingles',positions,uv,faces,shade*np.tile([.79,.92,.98,1.,.99,.95,.86],2))
     door(room,width*.42,floor+.012,front+.008,(eave-floor)*.94)
     # A recessed attic rose with a wooden frame breaks the broad gable face.
     cy=eave+(peak-eave)*.33
@@ -208,6 +172,11 @@ def cottage(room, width, depth, floor, eave, peak, front):
                 room.beam('trim',(x,bottom-.012,zz),(x,top+.012,zz),.016,.013)
             for y in (bottom,(bottom+top)*.5,top):
                 room.beam('trim',(x,y,z-.084),(x,y,z+.084),.013,.012)
+            # Deep window boxes and cream sills above the garden.
+            room.box('rosewood',x-.042,x+.042,bottom-.081,bottom-.021,z-.104,z+.104,.94)
+            room.box('trim',x-.046,x+.046,bottom-.029,bottom-.016,z-.108,z+.108)
+        room.beam('rafters',(side*w,floor,front),(side*w,eave,front),.028,.024)
+        room.beam('trim',(side*(w+.059),eave-.023,front+.079),(0,peak+.012,front+.079),.024,.03)
     # Chimney stack and the ridge cap.
     chimney=width*.23
     room.box('ashlar',.07,.07+chimney,eave,peak+.075,back+.07,back+.07+chimney)
@@ -215,34 +184,16 @@ def cottage(room, width, depth, floor, eave, peak, front):
     room.beam('shingles',(0,peak+.024,back-.072),(0,peak+.024,front+.072),.037,.036)
 
 
-def strawberry(room, center, size):
-    x,y,z=center
-    revolve(room,'berry',x,z,[(size*.04,y-size*.78),(size*.40,y-size*.51),
-        (size*.64,y-size*.04),(size*.65,y+size*.22),(size*.46,y+size*.43),(0,y+size*.39)],16)
-    for k in range(5):
-        a=k*tau/5
-        p=np.array([x,y+size*.45,z]); v=np.array([sin(a),0,cos(a)])*size;side=np.array([v[2],0,-v[0]])
-        room.quad('leaf',[p,p+.2*v+.14*side,p+.65*v-[0,.1*size,0],p+.2*v-.14*side])
-    for k in range(7):
-        a=k*2.4; yy=y+size*(.17-.057*k);r=size*(.67-.016*k)
-        px=x+r*sin(a); pz=z+r*cos(a)
-        room.quad('seed',[(px-.013*size,yy-.046*size,pz),(px+.020*size,yy-.03*size,pz),(px+.021*size,yy+.04*size,pz),(px-.015*size,yy+.03*size,pz)])
-
-
 def build_castle(folder,panorama):
     mesh=Geometry()
-    wooded_bank(Room(mesh,(0,0),0,0))
     main=Room(mesh,(1.548,-1.403),0,atan2(-.724,.69))
-    terrace(main,0,0,.847,-.651,-1.28,68)
+    terrace(main,0,0,.847,-.651,-1.28,30)
     cottage(main,.67,.59,-.646,-.118,.395,.225)
-    for j in range(8):
-        a=.22+j*.63
-        strawberry(main,(.685*sin(a),-.595,.685*cos(a)),.066+.012*(j%2))
     rear=Room(mesh,(-.245,-3.01),0,-.08)
-    terrace(rear,0,0,.605,-.257,-.81,52,gap=(4.59,5.1))
+    terrace(rear,0,0,.605,-.257,-.81,22,gap=(4.59,5.1))
     cottage(rear,.65,.58,-.254,.308,.887,.19)
     turret=Room(mesh,(.595,-2.972),0,-.08)
-    terrace(turret,0,0,.529,-.323,-.84,46)
+    terrace(turret,0,0,.529,-.323,-.84,20)
     revolve(turret,'plaster',0,0,[(.33,-.82),(.337,-.326),(.326,-.319),(.325,.298),(.353,.319)],48)
     for j in range(6):
         r=.444*(1-j/6)
@@ -255,7 +206,7 @@ def build_castle(folder,panorama):
             turret.beam('trim',(x,-.19,z),(x,.19,z),.019,.016)
         p=[(.328*sin(a+d),h,.328*cos(a+d)) for d,h in [(-.075,-.16),(.075,-.16),(.075,.18),(-.075,.18)]]
         turret.quad('shutter',p)
-    for room,r,y in [(rear,.54,-.216),(turret,.47,-.284)]:
-        for j in range(6):
-            a=.34+j*.96;strawberry(room,(r*sin(a),y,r*cos(a)),.051)
+    island=Room(mesh,(4.88,.91),0,atan2(-.9,-.4))
+    terrace(island,0,0,.686,-.78,-1.38,25)
+    cottage(island,.75,.64,-.776,-.22,.34,.255)
     mesh.save(folder/'castle.glb',materials(Image.open(panorama).convert('RGB')))

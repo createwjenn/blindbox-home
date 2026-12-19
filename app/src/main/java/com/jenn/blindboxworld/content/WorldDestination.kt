@@ -92,11 +92,17 @@ internal fun WorldTerrain.surfaceHeight(i: Int, x: Float, z: Float): Float {
 }
 
 internal class WorldDestination(private val terrain: WorldTerrain, private val world: Entity,
-                                private val onDestinationSelected: () -> Unit) {
+                                private val onDestinationSelected: () -> Unit, orchard: Boolean = false) {
     private val route = TapRoute(terrain)
     var walker: WorldWalker? = null
-    private val marker = TerrainDecal(terrain, world, gaze = false)
-    private val cursor = TerrainDecal(terrain, world, gaze = true)
+    private val marker = TerrainDecal(terrain, world, TerrainDecal.Style.DESTINATION)
+    private val cursor = TerrainDecal(terrain, world, TerrainDecal.Style.GAZE)
+
+    private val contact = if (orchard) TerrainDecal(terrain, world, TerrainDecal.Style.SHADOW) else null
+
+    fun showContact(walker: WorldWalker) {
+        contact?.show(walker.cellIndex, walker.x, walker.z, .155f)
+    }
 
     fun hideCursor() { if (cursor.entity.valid) cursor.entity.enabled = false }
 

@@ -1,10 +1,25 @@
 package com.jenn.blindboxworld.content
 
+import com.jenn.blindboxworld.BuildConfig
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 
 class DrawPrizeTest {
+
+    @Test fun onlyTheSeparateWorldTestAppStartsWithEveryCharacter() {
+        assertEquals(BuildConfig.APPLICATION_ID == "com.jenn.blindboxworld.worldtest",
+            BuildConfig.ALL_CHARACTERS_AVAILABLE)
+    }
+
+    @Test fun onlyPreviouslyCollectedFiguresTurnIntoCoins() {
+        val saved = setOf(FIGURE_IDS.first())
+        assertTrue(DrawPrize.Figure(saved.first()).isDuplicateFigure(saved))
+        assertFalse(DrawPrize.Figure(FIGURE_IDS.last()).isDuplicateFigure(saved))
+        assertFalse(DrawPrize.Wearable(ACCESSORIES.first()).isDuplicateFigure(saved))
+        assertTrue(DUPLICATE_COINS in 1 until EXTRA_DRAW_COST)
+    }
+
     @Test fun legacyDrawUsesLatestKnownFigureDateInLocalTime() {
         val zone = java.time.ZoneId.of("America/Los_Angeles")
         val stamp = java.time.Instant.parse("2026-11-25T02:15:00Z").toEpochMilli()
@@ -26,7 +41,23 @@ class DrawPrizeTest {
         assertEquals(1, drawCost(day, "2026-11-25", false, 20))
     }
 
-    @Test fun drawSplitsAccessoryAndFigureOddsFromTheFirstCoin() {
+    @Test fun anAccessoryDoesNotEndOneCoinStarterDraws() {
+        var balance = 10
+        val characters = mutableSetOf<String>()
+        for (prize in listOf(DrawPrize.Wearable(ACCESSORIES.last()), DrawPrize.Figure(FIGURE_IDS.first()))) {
+            val cost = requireNotNull(drawCost("today", "today", false, balance, hasCharacter = characters.isNotEmpty()))
+            assertEquals(1, cost)
+            assertNull(drawCost("today", "today", true, 99, hasCharacter = characters.isNotEmpty()))
+            balance -= cost
+            if (prize is DrawPrize.Figure) characters.add(prize.id)
+        }
+        assertEquals(8, balance)
+        assertNull(drawCost("today", "today", false, balance, hasCharacter = characters.isNotEmpty()))
+        assertEquals(20, drawCost("today", "today", true, 20, hasCharacter = characters.isNotEmpty()))
+        assertEquals(1, drawCost("today", "tomorrow", false, balance, hasCharacter = characters.isNotEmpty()))
+    }
+
+    @Test fun regularDrawsKeepTheirAccessoryAndFigureOdds() {
         val starters = libraryUnlocks(emptySet())
         assertEquals(ACCESSORIES.take(3).map { it.id }.toSet(), starters)
         val random = Random(281)

@@ -121,6 +121,7 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
         outline?.close()
         outline = null
         current = holder
+        brightness = -1f
         if (holder == null) return
         val glow = glowMaterial(Color4(.32f,.32f,.32f,1f), additive=true).apply { setDepthWrite(false) }
         white = glow
@@ -130,7 +131,10 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
         }
         outline = rim
         fun visit(part: Entity) {
-            if (part.getName() == "navigationGlow" || part.getName() == "mountedPrint") return
+            // The shell is the target. The instanced stock sits behind glass.
+            when (part.getName()) {
+                "navigationGlow", "mountedPrint", "globeStock" -> return
+            }
             part.getChildren().forEach(::visit)
             val source = part.components[ModelComponent::class.java] ?: return
             val mesh = source.mesh ?: return
@@ -139,19 +143,19 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
             if (source.materials.any { it is com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial &&
                         it.getBlendingMode() == com.pico.spatial.core.ecs.resource.BlendingMode.TRANSPARENT }) return
             val center = part.getVisualBounds(part, recursive=false, enabledOnly=false).center
-            val world = part.convertPositionTo(center,null)
-            val toEye = eye?.minus(world)
-            val offset = if (toEye != null && toEye.length() > .01f)
-                part.convertPositionFrom(world+toEye.normalize()*.002f,null)-center else Vector3.ZERO
             if (!outlineOnly) {
-            val layer = Entity().apply {
-                setName("navigationGlow")
-                components.set(TransformComponent())
-                place(offset.x,offset.y,offset.z)
-                components.set(ModelComponent(mesh, Array(source.materials.size.coerceAtLeast(1)) { glow }))
-            }
-            part.addChild(layer)
-            layers.add(layer)
+                val world = part.convertPositionTo(center,null)
+                val toEye = eye?.minus(world)
+                val offset = if (toEye != null && toEye.length() > .01f)
+                    part.convertPositionFrom(world+toEye.normalize()*.002f,null)-center else Vector3.ZERO
+                val layer = Entity().apply {
+                    setName("navigationGlow")
+                    components.set(TransformComponent())
+                    place(offset.x,offset.y,offset.z)
+                    components.set(ModelComponent(mesh, Array(source.materials.size.coerceAtLeast(1)) { glow }))
+                }
+                part.addChild(layer)
+                layers.add(layer)
             }
             val shell = Entity().apply {
                 setName("navigationGlow")
@@ -166,8 +170,19 @@ private class FurnitureGlow(private val outlineOnly: Boolean = false) {
         visit(holder)
     }
 
+    private var brightness = -1f
+
     fun brightness(value: Float) {
-        layers.forEach { if (it.valid) { it.enabled = value > 0f; it.setOpacity(value) } }
+        if (brightness == value) return
+        val visible = value > 0f
+        val toggle = brightness < 0f || visible != (brightness > 0f)
+        brightness = value
+        layers.forEach {
+            if (it.valid) {
+                if (toggle) it.enabled = visible
+                if (visible) it.setOpacity(value)
+            }
+        }
     }
 
     fun close() { show(null) }
@@ -249,17 +264,23 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
         fun descendants(entity: Entity) { deck.add(entity); entity.getChildren().forEach(::descendants) }
         descendants(turntable)
         val discs=deck.filter { it.getName() in setOf("Amber vinyl","Ivory limewash") }
-        var spin = 180f
-        var lastTick = SystemClock.uptimeMillis()
-        while (root.valid && shell.valid) {
-            val now = SystemClock.uptimeMillis()
-            if (record.isPlaying) {
-                spin = (spin - (now - lastTick) * .2f) % 360f // 33⅓ RPM
-                discs.forEach { it.components[TransformComponent::class.java]?.setEulerAngles(EulerAngles(0f,spin,0f)) }
-            }
-            lastTick = now
-            val carried=state.carrying
-            val active=state.placedIds.toSet()
+        // Animation and gaze continue independently of the much rarer layout changes.
+        var lastIds: List<String>? = null
+        var lastSaved: Map<String, DecorPose>? = null
+        var lastArt: Map<String, String>? = null
+        var lastCarried: String? = null
+        var lastTurns = 0
+        var previewing = false
+        suspend fun refreshFurniture() {
+            if (lastIds === state.placedIds && lastSaved === state.saved && lastArt === state.framedArtwork &&
+                lastCarried == state.carrying && lastTurns == state.quarterTurns && previewing == (state.preview != null)) return
+            lastIds = state.placedIds
+            lastSaved = state.saved
+            lastArt = state.framedArtwork
+            lastCarried = state.carrying
+            lastTurns = state.quarterTurns
+            previewing = state.preview != null
+            val active = state.placedIds.toSet()
             for(id in active) {
                 if(id=="machine") continue
                 val piece=state.pieces.getValue(id)
@@ -301,11 +322,21 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
                     }
                     last[id]=p
                 }
-                val shouldShow=state.visibleAtAim(id)
-                if(visibility[id]!=shouldShow) { model.enabled=shouldShow;visibility[id]=shouldShow }
+                if (visibility[id] != true) { model.enabled = true; visibility[id] = true }
             }
             for (id in prints.keys - active) prints.remove(id)?.second?.close()
             for ((id,model) in models) if(id !in active && visibility[id]!=false) {model.enabled=false;visibility[id]=false}
+        }
+        var spin = 180f
+        var lastTick = SystemClock.uptimeMillis()
+        while (root.valid && shell.valid) {
+            val now = SystemClock.uptimeMillis()
+            if (record.isPlaying) {
+                spin = (spin - (now - lastTick) * .2f) % 360f // 33⅓ RPM
+                discs.forEach { it.components[TransformComponent::class.java]?.setEulerAngles(EulerAngles(0f,spin,0f)) }
+            }
+            lastTick = now
+            refreshFurniture()
             val focus = focused()
             val selected = focus?.let { models[it] ?: externalModel(it) }
             if (selected !== muted) {
@@ -317,14 +348,17 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
             }
             val over = hovered()?.takeUnless { it == focus }?.let { models[it] ?: externalModel(it) }
             glow.show(over?.takeIf { it.valid && it.enabled }, eye())
+            if (over != null) glow.brightness(.28f)
             val phase = ((now - shimmerStart) % 10_000L) / 1000f
             val brightness = if (phase < 2f)
                 (kotlin.math.sin(phase * Math.PI / 2).toFloat() * .72f) else 0f
             for ((id, hint) in destinationGlows) {
                 val model = (models[id] ?: externalModel(id))?.takeIf { it.valid && it.enabled }
                 // Only outline the silhouette; never duplicate the solid surface glow.
-                hint.show(if (brightness > 0f && discoverable(id) && model !== over) model else null, eye())
-                hint.brightness(brightness)
+                if (brightness > 0f && discoverable(id) && model !== over) {
+                    hint.show(model)
+                    hint.brightness(brightness)
+                } else hint.brightness(0f)
             }
             delay(32)
         }

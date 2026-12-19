@@ -10,6 +10,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorldCourseTest {
+
+    @Test fun stereoCameraStopsAtTheFirstGapEvenIfTheFarBankAndEyeAreOnValidCells() {
+        val map = WorldTerrain(1f, listOf(
+            WorldCell(0,0,0f,Float.NaN,intArrayOf(1,-1,-1,-1)),
+            WorldCell(1,0,0f,Float.NaN,intArrayOf(-1,0,-1,-1)),
+            WorldCell(3,0,0f,Float.NaN,intArrayOf(-1,-1,-1,-1))
+        ), emptyList(), 1f)
+        val t = map.cameraFraction(0,.5f,.5f,3f,0f)
+        val edge = .5f + t * 3f
+        assertTrue(edge in 1.97f..1.99f)
+        assertTrue(edge + .04f / WORLD_SCALE < 2f)
+        assertEquals(1f, map.cameraFraction(0,.5f,.5f,1.3f,0f),.0001f)
+        assertEquals(1f, map.cameraFraction(0,.5f,.5f,0f,0f),.0001f)
+        assertTrue(map.cameraFraction(1,1.5f,.5f,-2f,0f) in .73f.. .75f)
+    }
+
+    @Test fun cameraSweepsTheCaptureOutsideTheWalkingGridAndIncludesLean() {
+        for (id in FIGURE_IDS) {
+            val t = terrain(id)
+            val raw = t.capture!!
+            val walker = WorldWalker(t, null)
+            val angle = Math.toRadians(t.entryFacing(infoOf(id)).toDouble())
+            val reach = kotlin.math.sqrt(FOLLOW_DISTANCE * FOLLOW_DISTANCE - FOCUS_DROP * FOCUS_DROP) / WORLD_SCALE
+            val dx = -kotlin.math.sin(angle).toFloat() * reach
+            val dz = -kotlin.math.cos(angle).toFloat() * reach
+            assertTrue("$id entry crowding", t.cameraFraction(walker.cellIndex,walker.x,walker.z,dx,dz) > .85f)
+            for (side in listOf(-.35f, .35f)) for (yaw in 0 until 360 step 15) {
+                val (x,z) = rotY(side/WORLD_SCALE, 3.1f/WORLD_SCALE, yaw.toFloat())
+                val limit = t.cameraFraction(walker.cellIndex,walker.x,walker.z,x,z)
+                assertTrue("$id $yaw", limit > 0f && limit <= 1f)
+                for (offset in listOf(-.04f, .04f)) {
+                    val eye = Vector3(walker.x + x*limit + offset/WORLD_SCALE, walker.ground, walker.z + z*limit)
+                    assertNotNull("$id $yaw", raw.hitCell(eye))
+                }
+            }
+        }
+    }
+
     @Test fun cardStaysAboveTheCharacterThroughTravelTurnsAndSwimming() {
         val offset = Vector3(0f, 1.34f, 0f)
         for (orbit in listOf(0f, 95f, 180f)) {
@@ -69,7 +107,7 @@ class WorldCourseTest {
         error("No route to a remaining target")
     }
 
-    @Test fun tralaleroUsesTheStandardElevatedViewOnTheShelfAndInTheChannel() {
+    @Test fun tralaleroKeepsALevelHorizonOnTheShelfAndInTheChannel() {
         val t = terrain("tralalero-tralala")
         val eye = Vector3(0f,1.6f,0f)
         val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
@@ -83,13 +121,11 @@ class WorldCourseTest {
             val feet = t.origin + Vector3((c.ix+.5f)*t.cell, y, (c.iz+.5f)*t.cell)*WORLD_SCALE
             val height = WORLD_FOCUS_HEIGHT
             val focus = feet + Vector3(0f, height, 0f)
-            val pitch = WORLD_FOLLOW_PITCH
-            assertEquals(45f, pitch, .001f)
             val camera = anchor.follow(yaw, focus)
             val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
             assertTrue("Arch must be ahead at cell ${c.ix},${c.iz}: $forward",
                 forward.x < 0f && forward.z > 0f)
-            assertEquals("Follow angle at cell ${c.ix},${c.iz}", -.7071f, forward.y, .025f)
+            assertEquals("Follow angle at cell ${c.ix},${c.iz}", 0f, forward.y, .0002f)
         }
     }
 
@@ -133,7 +169,8 @@ class WorldCourseTest {
         val camera = anchor.follow(180f-facing, focus)
         val view = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
         val (dx,dz) = rotY(0f,1f,facing)
-        assertTrue("Behind her, looking downhill", view.y < -.40f && view.x*dx+view.z*dz > .4f)
+        assertEquals(0f, view.y, .0001f)
+        assertTrue("Facing the stairs", view.x*dx+view.z*dz > .99f)
         val beans = t.pickupPositions.map { (it-t.origin)/WORLD_SCALE }
         assertTrue("Library beans", beans.count { it.z > 1.45f } >= 10)
         assertTrue("Lounge beans", beans.count { it.x > .05f && it.z < -.4f } >= 5)
@@ -203,21 +240,14 @@ class WorldCourseTest {
         assertTrue(villa.cells.any { it.water.isFinite() && it.water-it.ground >= .25f })
     }
 
-    @Test fun villaCompletesEightTurnsAtConstantPitchWithinTheGarden() {
+    @Test fun villaKeepsALevelHorizonDuringContinuousOrbit() {
         val t = terrain("tung-tung-tung")
         val eye = Vector3(0f,1.6f,0f)
         val anchor = worldViewAnchor(eye,EulerAngles(0f,0f,0f).toQuat())
-        val orbit = VillaOrbit()
-        val pan = VillaCameraPan(0f)
         var yaw = 0f
         for (step in 1..8) {
-            yaw += orbit.advance(1f,0,.016f)
+            repeat(45) { yaw += worldTurn(StickAxes(turn = 1f), 0, 1f/80f) }
             assertEquals(step*45f,yaw,.001f)
-            val middle = pan.advance(yaw,.17f)
-            assertEquals((yaw-22.5f).mod(360f),middle,.001f)
-            assertEquals(yaw.mod(360f),pan.advance(yaw,.19f),.001f)
-            assertEquals(0f,orbit.advance(.9f,0,.016f),.001f)
-            orbit.advance(0f,0,.016f)
             for ((i,c) in t.cells.withIndex()) {
                 if (i != t.spawnIndex && -1 !in c.links) continue
                 val feet = t.origin + Vector3((c.ix+.5f)*t.cell,c.ground,(c.iz+.5f)*t.cell)*WORLD_SCALE
@@ -228,18 +258,28 @@ class WorldCourseTest {
                 val offset = actual-focus
                 val expected = rotation.conjugate().rotateVector((eye-anchor.position).normalize())
                 val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
-                assertTrue("Turn $step at cell $i", (forward+expected).length()<.001f)
-                val radius = hypot(offset.x,offset.z)
-                val framed = focus + Vector3(0f,offset.y-radius,0f)
-                assertTrue("Character framing $step/$i", framed.y in (focus.y-.01f)..(focus.y+ACTOR_HEIGHT*.64f))
-                assertTrue(((actual-framed).normalize()-expected).length()<.025f)
+                assertEquals("Turn $step at cell $i", 0f, forward.y, .0001f)
+                assertEquals(FOCUS_DROP,offset.y,.001f)
+                assertTrue((offset.normalize()-expected).length()<.001f)
                 assertEquals(FOLLOW_DISTANCE, offset.length(), .002f)
                 assertTrue((actual-focus).length()>ACTOR_HEIGHT*1.5f)
             }
         }
-        assertEquals(-45f,orbit.advance(0f,-1,.016f),.001f)
-        assertEquals(0f,orbit.advance(0f,-1,.10f),.001f)
-        assertEquals(-45f,orbit.advance(0f,-1,.6f),.001f)
+    }
+
+    @Test fun worldTurnsRespondToPartialDeflectionAndHeldInputAtDifferentFrameRates() {
+        for (hz in listOf(45, 60, 72, 90, 120)) {
+            fun turn(x: Float, hand: Int = 0): Float {
+                var angle = 0f
+                repeat(hz) { angle += worldTurn(StickAxes(forward = 1f, turn = x), hand, 1f / hz) }
+                return angle
+            }
+            assertEquals(80f, turn(1f), .002f)
+            assertEquals(-80f, turn(-1f), .002f)
+            assertTrue(turn(.4f) in 20f..25f)
+            assertEquals(0f, turn(-.12f), 0f)
+            assertEquals(POINT_TURN_RATE, turn(0f, 1), .002f)
+        }
     }
 
     @Test fun niuLaiStartsOnTheBankLookingIntoOpenWater() {
@@ -359,6 +399,58 @@ class WorldCourseTest {
     private fun straightCourse() = WorldTerrain(1f, List(9) { i ->
         WorldCell(i, 0, 0f, Float.NaN, intArrayOf(if (i < 8) i + 1 else -1, i - 1, -1, -1))
     }, emptyList(), 8f)
+
+    @Test fun heldStickAndTapRouteAdvanceEveryFrameAtTheSameRealTimeSpeed() {
+        for (hz in listOf(45, 60, 72, 90, 120)) for (tap in listOf(false, true)) {
+            val terrain = straightCourse()
+            val walker = WorldWalker(terrain, null)
+            val start = walker.x
+            val route = TapRoute(terrain)
+            val speed = walker.pace(if (tap) TAP_TRAVEL_STRENGTH else 1f)
+            if (tap) requireNotNull(route.select(Vector3(7.5f, 0f, .5f), walker))
+            repeat(hz) {
+                val before = walker.x
+                if (tap) route.advance(walker, 1f/hz, 0f) {}
+                else walker.advance(1f, 0f, 1f, 1f/hz, 0f) {}
+                val metres = (walker.x - before) * WORLD_SCALE
+                assertEquals("hz=$hz tap=$tap frame=$it", speed/hz, metres, .00001f)
+            }
+            assertEquals(speed, (walker.x - start) * WORLD_SCALE, .0001f)
+        }
+    }
+
+    @Test fun movementReplayConsumesTheRemainderOfEveryWaypointFrame() {
+        val terrain = WorldTerrain(1f, straightCourse().cells, listOf(8), 8f)
+        val replay = WorldRouteReplay(terrain)
+        val walker = WorldWalker(terrain, null)
+        val start = walker.x
+        repeat(90) {
+            replay.advance(walker, 1f / 90f) {}
+            assertEquals((it + 1) * 8f / 90f, (walker.x - start) * WORLD_SCALE, .0001f)
+        }
+    }
+
+    @Test fun trackedGazeStaysBetweenLevelAndFortyFiveDegreesWithoutChangingTravelDistance() {
+        val eye = Vector3(.2f, 1.7f, -.45f)
+        val forward = Vector3(0f, 0f, -1f)
+        val focus = Vector3(2f, .8f, -4f)
+        for (heading in listOf(-125f, 0f, 93f)) {
+            val yaw = EulerAngles(0f, heading, 0f).toQuat()
+            val anchor = worldViewAnchor(eye, yaw)
+            for (orbit in listOf(0f, 67f, 180f)) for (pitch in listOf(61f, 12f, 0f, -5f, -25f, -45f, -73f, -90f)) {
+                val head = yaw * EulerAngles(pitch, 0f, 0f).toQuat()
+                val camera = anchor.trackedFollow(orbit, focus, eye, head)
+                val view = camera.rotation.conjugate().rotateVector(head.rotateVector(forward))
+                val offset = camera.rotation.conjugate().rotateVector(eye - camera.position) - focus
+                val limit = pitch.coerceIn(-45f, 0f)
+                val expected = (EulerAngles(0f, -orbit, 0f).toQuat() * EulerAngles(limit, 0f, 0f).toQuat()).rotateVector(forward)
+                assertEquals("pitch=$pitch heading=$heading orbit=$orbit", 0f, (expected - view).length(), .0001f)
+                assertEquals(FOLLOW_DISTANCE, offset.length(), .0001f)
+                if (pitch >= 0f) assertEquals(FOCUS_DROP, offset.y, .0001f)
+                if (pitch <= -45f) assertEquals(0f, (offset.normalize() + view).length(), .0001f)
+            }
+        }
+    }
 
     @Test fun roundActionsAppearTenSecondsAfterTheLastDestinationSelection() {
         var time = 4300L
@@ -494,15 +586,24 @@ class WorldCourseTest {
         }
     }
 
-    @Test fun strawberlinaStartsOnTheSelectedCastleDeck() {
+    @Test fun strawberlinaStartsAboveTheGardenFacingEveryBerry() {
         val floor = terrain("strawberlina")
         val walker = WorldWalker(floor, null)
-        assertEquals(37.230152f, floor.entryFacing(infoOf("strawberlina")), .0001f)
-        assertEquals(.3424267f, walker.x, .00001f)
-        assertEquals(-.79380137f, walker.z, .00001f)
-        assertEquals(-1.05f, floor.cells[walker.cellIndex].ground, .001f)
+        val (fx,fz) = rotY(0f, 1f, floor.entryFacing(infoOf("strawberlina")))
+        assertEquals(30, floor.pickupCells.distinct().size)
+        for (id in floor.pickupCells) {
+            val site = floor.cells[id]
+            val dx = (site.ix+.5f)*floor.cell-walker.x
+            val dz = (site.iz+.5f)*floor.cell-walker.z
+            assertTrue("Strawberry $id behind the starting view", dx*fx + dz*fz > .13f)
+            assertTrue("Strawberry $id too close to the camera", dx*dx + dz*dz > .62f*.62f)
+            assertTrue(site.links.all { it >= 0 && -1 !in floor.cells[it].links })
+        }
+        assertEquals(-.06f, walker.x, .00001f)
+        assertEquals(-1.26f, walker.z, .00001f)
+        assertEquals(-.79754f, floor.cells[walker.cellIndex].ground, .001f)
         assertTrue(floor.fitsFootprint(walker.cellIndex, walker.x, walker.z))
-        assertEquals(walker.support, floor.spawn.y, .00001f)
+        assertEquals(walker.support, floor.spawn.y, .001f)
         assertEquals(floor.origin.x + walker.x * WORLD_SCALE, floor.actorStart.x, .00001f)
         assertEquals(floor.origin.z + walker.z * WORLD_SCALE, floor.actorStart.z, .00001f)
         assertTrue(floor.capture!!.let { survey -> survey.cells[survey.spawnIndex].links.all { it >= 0 } })
@@ -584,7 +685,7 @@ class WorldCourseTest {
                     val camera = anchor.follow(yaw.toFloat(),focus)
                     val framed = camera.position + camera.rotation.rotateVector(focus)
                     val forward = camera.rotation.conjugate().rotateVector(Vector3(0f,0f,-1f))
-                    assertEquals("$id tilt at $i/$yaw", -.7071068f, forward.y, .0002f)
+                    assertEquals("$id tilt at $i/$yaw", 0f, forward.y, .0002f)
                     assertEquals("$id guardrail boom at $i/$yaw", FOLLOW_DISTANCE,(framed-tracked).length(),.002f)
                     assertTrue("$id subject shifted at $i/$yaw", (framed-anchor.position).length()<.002f)
                 }
@@ -603,7 +704,10 @@ class WorldCourseTest {
                 val camera = anchor.follow(yaw.toFloat(),focus)
                 val sceneFocus = camera.position + camera.rotation.rotateVector(focus)
                 val throughHeadset = head.conjugate().rotateVector(sceneFocus-eye)
-                assertTrue((throughHeadset-Vector3(0f,0f,-FOLLOW_DISTANCE)).length()<.001f)
+                assertEquals(0f, throughHeadset.x, .001f)
+                assertEquals(-FOCUS_DROP, throughHeadset.y, .001f)
+                assertTrue(throughHeadset.z < 0f)
+                assertEquals(FOLLOW_DISTANCE, throughHeadset.length(), .001f)
                 val leaned = head.conjugate().rotateVector(sceneFocus-(eye+lean))
                 assertTrue((throughHeadset-leaned-head.conjugate().rotateVector(lean)).length()<.001f)
             }

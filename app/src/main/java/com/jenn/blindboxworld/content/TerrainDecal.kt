@@ -34,10 +34,14 @@ internal class DecalGround(input: DataInputStream) {
 }
 
 /** Annulus in the rotating world's local XZ plane, with every band draped over the ground. */
-internal class TerrainDecal(val terrain: WorldTerrain, parent: Entity, gaze: Boolean) {
-    private val rings = if (gaze) floatArrayOf(0f,.077f,.078f,.50f,1f)
-        else floatArrayOf(0f,.48f,.77f,.86f,.89f,.935f,.98f,1f)
-    private val count = 40
+internal class TerrainDecal(val terrain: WorldTerrain, parent: Entity, private val style: Style) {
+    enum class Style { GAZE, DESTINATION, SHADOW }
+    private val rings = when (style) {
+        Style.GAZE -> floatArrayOf(0f,.077f,.078f,.50f,1f)
+        Style.DESTINATION -> floatArrayOf(0f,.48f,.77f,.86f,.89f,.935f,.98f,1f)
+        Style.SHADOW -> floatArrayOf(0f,.18f,.42f,.65f,.85f,1f)
+    }
+    private val count = if (style == Style.SHADOW) 16 else 40
     private val xy = FloatArray(count*rings.size*2)
     private val xyz = FloatArray(count*rings.size*3)
     private val mesh: MeshResource
@@ -48,8 +52,11 @@ internal class TerrainDecal(val terrain: WorldTerrain, parent: Entity, gaze: Boo
     private var oldCell = -1
 
     init {
-        val opacity = if (gaze) floatArrayOf(1f,1f,.30f,.30f,.30f)
-            else floatArrayOf(.13f,.05f,0f,.06f,.96f,.96f,.06f,0f)
+        val opacity = when (style) {
+            Style.GAZE -> floatArrayOf(1f,1f,.30f,.30f,.30f)
+            Style.DESTINATION -> floatArrayOf(.13f,.05f,0f,.06f,.96f,.96f,.06f,0f)
+            Style.SHADOW -> floatArrayOf(.53f,.46f,.32f,.19f,.052f,0f)
+        }
         val rgba = ByteArray(count*rings.size*4) { -1 }
         val indices = ArrayList<Int>()
         for (i in 0 until count) for (j in rings.indices) {
@@ -66,7 +73,8 @@ internal class TerrainDecal(val terrain: WorldTerrain, parent: Entity, gaze: Boo
         mesh = createWaterMesh(xyz,rgba,indices.toIntArray(),
             BoundingBox(Vector3(0f,0f,0f),Vector3(.3f,.65f,.3f)), "Terrain pointer")
         val ink = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.WHITE); setCullingMode(MaterialCullingMode.NONE)
+            setBaseColor(if (style == Style.SHADOW) Color4(.054f,.022f,.027f,1f) else Color4.WHITE)
+            setCullingMode(MaterialCullingMode.NONE)
             setApplyToneMapping(false); setDepthWrite(false)
         }
         entity.components.set(TransformComponent())
@@ -75,24 +83,31 @@ internal class TerrainDecal(val terrain: WorldTerrain, parent: Entity, gaze: Boo
         entity.enabled = false
     }
 
-    fun show(at: GroundPoint, radius: Float) {
-        entity.enabled = true
-        if (abs(at.x-oldX)<.0005f && abs(at.z-oldZ)<.0005f &&
-            abs(radius-oldRadius)<.00025f && oldCell == at.cell) return
-        oldX=at.x; oldZ=at.z; oldRadius=radius; oldCell=at.cell
-        val base = terrain.surfaceHeight(at.cell,at.x,at.z)
+    fun show(at: GroundPoint, radius: Float) = show(at.cell, at.x, at.z, radius)
+
+    fun show(cell: Int, centerX: Float, centerZ: Float, radius: Float) {
+        if (!entity.enabled) entity.enabled = true
+        if (abs(centerX-oldX)<.0005f && abs(centerZ-oldZ)<.0005f &&
+            abs(radius-oldRadius)<.00025f && oldCell == cell) return
+        oldX=centerX; oldZ=centerZ; oldRadius=radius; oldCell=cell
+        val base = terrain.surfaceHeight(cell,centerX,centerZ)
         for (i in 0 until xy.size/2) {
             val dx = xy[2*i]*radius
             val dz = xy[2*i+1]*radius
-            val x = at.x+dx
-            val z = at.z+dz
-            val deck = terrain.nextCell(at.cell,x,z).takeIf { it >= 0 }
-                ?: terrain.hitCell(Vector3(x,base,z)) ?: at.cell
-            val nav = terrain.surfaceHeight(deck,x,z)
-            val y = terrain.decalGround?.sample(x,z,nav) ?: nav
-            xyz[3*i]=dx; xyz[3*i+1]=y-base+.006f; xyz[3*i+2]=dz
+            val x = centerX+dx
+            val z = centerZ+dz
+            // The orchard has a continuous surveyed height field. Sample it directly
+            // for the moving shadow, without a navigation search at every vertex.
+            val y = if (style == Style.SHADOW) terrain.decalGround?.sample(x,z,base) ?: base
+            else {
+                val deck = terrain.nextCell(cell,x,z).takeIf { it >= 0 }
+                    ?: terrain.hitCell(Vector3(x,base,z)) ?: cell
+                val nav = terrain.surfaceHeight(deck,x,z)
+                terrain.decalGround?.sample(x,z,nav) ?: nav
+            }
+            xyz[3*i]=dx; xyz[3*i+1]=y-base+if (style == Style.SHADOW) .003f else .006f; xyz[3*i+2]=dz
         }
         mesh.updateRawMeshVertexBuffer(0) { it.asFloatBuffer().put(xyz); true }
-        entity.place(at.x,base,at.z)
+        entity.place(centerX,base,centerZ)
     }
 }

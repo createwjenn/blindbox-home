@@ -101,6 +101,50 @@ internal class WorldTerrain(
                         spawnPoint: Vector3? = null) =
         WorldTerrain(cell, walk, picks, runSpeed, start, decalGround, footGround, this, indices, pondLevel, spawnPoint)
 
+    /**
+     * Sweep a stereo head box from the walker through the original connected capture.
+     * Testing only the end cell would allow a camera to jump across a gap or onto
+     * another storey. Four corner rays cover both eyes at any tracked head yaw.
+     */
+    fun cameraFraction(index: Int, x: Float, z: Float, dx: Float, dz: Float): Float {
+        val map = capture ?: this
+        val start = captureIndices?.get(index) ?: index
+        val half = .043f / WORLD_SCALE
+        var limit = 1f
+        for (corner in 0..3) {
+            val ox = x + if (corner and 1 == 0) half else -half
+            val oz = z + if (corner and 2 == 0) half else -half
+            val side = map.nextCell(start, ox, z)
+            if (side < 0) return 0f
+            var i = map.nextCell(side, ox, oz)
+            if (i < 0) return 0f
+            val stepX = if (dx > 0f) 0 else 1
+            val stepZ = if (dz > 0f) 2 else 3
+            val strideX = cell / abs(dx)
+            val strideZ = cell / abs(dz)
+            val node = map.cells[i]
+            var tx = if (dx == 0f) Float.POSITIVE_INFINITY else
+                ((node.ix + if (dx > 0f) 1 else 0)*cell - ox) / dx
+            var tz = if (dz == 0f) Float.POSITIVE_INFINITY else
+                ((node.iz + if (dz > 0f) 1 else 0)*cell - oz) / dz
+            while (minOf(tx, tz) <= limit) {
+                val crossing = minOf(tx, tz)
+                i = if (tx <= tz) {
+                    tx += strideX
+                    map.cells[i].links[stepX]
+                } else {
+                    tz += strideZ
+                    map.cells[i].links[stepZ]
+                }
+                if (i < 0) {
+                    limit = (crossing - .0002f).coerceAtLeast(0f)
+                    break
+                }
+            }
+        }
+        return limit
+    }
+
     /** A frame advances less than one cell per axis. A missing edge is a wall, cliff, or map boundary. */
     fun nextCell(current: Int, x: Float, z: Float): Int {
         val node = cells[current]
@@ -162,6 +206,7 @@ internal class WorldTerrain(
     companion object {
         fun footingAsset(slug: String): String? = when (slug) {
             "niu-lai" -> "worlds/$slug/valley/footing.bin"
+            "strawberlina" -> "worlds/$slug/decal-ground.bin"
             "secret-capybara-toilet" -> "worlds/$slug/garden-pond/footing.bin"
             else -> null
         }
@@ -208,7 +253,7 @@ internal class WorldTerrain(
                 context.assets.open("$folder/decal-ground.bin").buffered().use { DecalGround(java.io.DataInputStream(it)) }
                 else null
             val footing = footingAsset(slug)?.let { path ->
-                context.assets.open(path).buffered().use { DecalGround(java.io.DataInputStream(it)) }
+                if (path == "$folder/decal-ground.bin") decal else context.assets.open(path).buffered().use { DecalGround(java.io.DataInputStream(it)) }
             }
             WorldTerrain(json.getDouble("cell").toFloat(), cells, pickupCells,
                 json.getDouble("runSpeed").toFloat(), spawnIndex, decal, footing, pondLevel = gardenWaterLevel(slug, cells)).playableInterior(slug)

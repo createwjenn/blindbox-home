@@ -1,7 +1,5 @@
 package com.jenn.blindboxworld.content
 
-import com.pico.spatial.core.math.Vector3
-
 // The back of the villa pond is forest scenery. The two edges meet beside
 // the island planting; the western arm leaves the pavilion aisle accessible.
 private fun villaTreeClearance(x: Float, z: Float): Float =
@@ -14,7 +12,7 @@ internal fun WorldTerrain.playableInterior(figure: String): WorldTerrain {
         "chill-guy" -> 6
         "ballerina-capuccina" -> 2 // Narrow carpet and lounge aisle already exclude the rail and furniture.
         "tung-tung-tung" -> 3
-        "secret-capybara-toilet", "tralalero-tralala" -> 2
+        "secret-capybara-toilet", "tralalero-tralala", "strawberlina" -> 2
         else -> 1
     }
     var inside = BooleanArray(cells.size) { true }
@@ -94,6 +92,7 @@ internal fun WorldTerrain.playableInterior(figure: String): WorldTerrain {
     var eligible = BooleanArray(walk.size) { true }
     val approachRings = when (figure) {
         "secret-capybara-toilet" -> 6
+        "strawberlina" -> 2
         "bananito", "niu-lai", "tralalero-tralala", "ballerina-capuccina" -> 1
         else -> 3
     }
@@ -104,19 +103,6 @@ internal fun WorldTerrain.playableInterior(figure: String): WorldTerrain {
     if (villa) {
         // Keep a further half metre in capture space between logs and foliage.
         for (i in walk.indices) if (treeClearance(walk[i]) < .55f) eligible[i] = false
-    }
-    // Keep the castle start on the chosen deck and leave space to begin the round.
-    val spot = if (figure == "strawberlina") Vector3(.3424267f, -1.05f, -.79380137f) else null
-    val startDeck = spot?.let(::hitCell)
-    if (spot != null && startDeck != null && ids[startDeck] >= 0) {
-        val ground = bedAt(startDeck, spot.x, spot.z)
-        for ((i, site) in walk.withIndex()) {
-            val dx = ((site.ix + .5f) * cell - spot.x) * WORLD_SCALE
-            val dz = ((site.iz + .5f) * cell - spot.z) * WORLD_SCALE
-            val dy = (site.ground + .22f - ground) * WORLD_SCALE
-            if (dx*dx + dz*dz <= WORLD_PICKUP_RADIUS * WORLD_PICKUP_RADIUS && dy in -.13f..(ACTOR_HEIGHT + .18f))
-                eligible[i] = false
-        }
     }
     val choices = walk.indices.filter { eligible[it] && it != start }
     require(choices.size >= WORLD_PICKUPS) { "Insufficient interior pickup sites for $figure" }
@@ -167,9 +153,5 @@ internal fun WorldTerrain.playableInterior(figure: String): WorldTerrain {
         }
     }
     while (picks.size < WORLD_PICKUPS) add(choices.maxBy { nearest[it] })
-    if (spot != null && startDeck != null && ids[startDeck] >= 0) {
-        val grounded = Vector3(spot.x, bedAt(startDeck, spot.x, spot.z), spot.z)
-        return interiorTerrain(walk, picks, ids[startDeck], course.toIntArray(), grounded)
-    }
     return interiorTerrain(walk, picks, start, course.toIntArray())
 }

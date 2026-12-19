@@ -10,6 +10,8 @@ import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import java.io.DataInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -17,13 +19,13 @@ import kotlin.math.sqrt
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal class SwimWake {
-    var x = 0f
-    var z = 0f
-    var level = Float.NaN
-    var immersion = 0f
-    var moving = false
-}
+internal data class SwimWake(
+    var x: Float = 0f,
+    var z: Float = 0f,
+    var level: Float = Float.NaN,
+    var immersion: Float = 0f,
+    var moving: Boolean = false,
+)
 
 internal fun hasRippleWater(figure: String) =
     figure == "strawberlina" || figure == "bananito" ||
@@ -77,8 +79,9 @@ internal suspend fun animateWorldWater(world: Entity, context: Context, figure: 
         }
         launch {
             val lake = context.assets.open("$valley/lake.bin").buffered().use { ValleyLake(DataInputStream(it), eye = eye) }
+            val wind = lake.windLayer()
             launch { cattle?.animate(world, lake) }
-            launch { draw(lake.windLayer(), "wind-glints.png") }
+            launch { draw(wind, "wind-glints.png") }
             draw(lake, "reflection.png")
         }
         launch {
@@ -129,7 +132,17 @@ private suspend fun animateWaterLayer(world: Entity, field: WaterLayer, wake: Sw
         while (world.valid && surface.valid) {
             val frame = withFrameNanos { it }
             if (frame - last < 50_000_000L) continue
-            field.shade((frame - start) * 1e-9f, wake)
+            // Sample tracking on the main thread. Only numeric wave calculations run off-thread.
+            // Await each result before uploading so buffers never race or queue up.
+            val snapshot = wake.copy()
+            val time = (frame - start) * 1e-9f
+            val eye = (field as? ValleyLake)?.sampleEye()
+            withContext(Dispatchers.Default) {
+                if (field is ValleyLake) field.shadeAt(time, snapshot, eye)
+                else field.shade(time, snapshot)
+            }
+            if (!world.valid || !surface.valid) break
+            if (field is ValleyLake) field.publishSurface()
             field.positions?.let { xyz -> mesh.updateRawMeshVertexBuffer(0) { it.asFloatBuffer().put(xyz); true } }
             field.uv?.let { uv -> mesh.updateRawMeshVertexBuffer(2) { it.asFloatBuffer().put(uv); true } }
             mesh.updateRawMeshVertexBuffer(1) { it.put(field.rgba); true }

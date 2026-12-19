@@ -55,7 +55,6 @@ internal fun roomHudOccluders(furnishing: RoomFurnishing, placed: Collection<Roo
 internal class RoomHudForeground(private val head: Entity, private val room: Entity) {
     val layer = Entity().apply { components.set(TransformComponent()); head.addChild(this) }
     val modalLayer = Entity().apply { components.set(TransformComponent()); layer.addChild(this) }
-    val actionAnchor = Entity().apply { components.set(TransformComponent()); head.addChild(this) }
     private val zero = Vector3(0f,0f,0f)
     private var lastScale = 1f
     private var lastCheck = 0L
@@ -65,38 +64,16 @@ internal class RoomHudForeground(private val head: Entity, private val room: Ent
     private var modalDepth = 0f
 
     private val stillness = HudStillness()
-    private var lastTrackedEye: Vector3? = null
-    private var lastTrackedForward: Vector3? = null
     private var motionTime = 0L
-    private var lastEye: Vector3? = null
-    private var lastForward: Vector3? = null
-    private var lastUp: Vector3? = null
 
-    /** Room-space tracking also catches locomotion and snap turns, not just HMD movement. */
+    /** Fade the walking controls during navigation, never just because the player looks around. */
     fun quietHud(frame: Long, pads: Entity?, panel: Entity?,
-                 padsAllowed: Boolean, clock: Boolean,
+                 padsAllowed: Boolean,
                  panelAllowed: Boolean, interacting: Boolean, navigating: Boolean = false) {
         if (motionTime != 0L && frame-motionTime < 80_000_000L) return
         val dt = if (motionTime == 0L) .08f else ((frame-motionTime)*1e-9f).coerceAtMost(.25f)
         motionTime = frame
-        val eye = head.convertPositionTo(zero, room)
-        val rotation = head.convertRotationTo(com.pico.spatial.core.math.Quat.identity(), room)
-        val forward = rotation.rotateVector(Vector3(0f,0f,-1f))
-        val up = rotation.rotateVector(Vector3(0f,1f,0f))
-        fun distance(a: Vector3, b: Vector3): Float {
-            val d = a-b
-            return kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
-        }
-        val trackedEye=head.convertPositionTo(zero,null)
-        val trackedForward=head.convertRotationTo(com.pico.spatial.core.math.Quat.identity(),null).rotateVector(Vector3(0f,0f,-1f))
-        val trackingMoved=lastTrackedEye?.let { distance(trackedEye,it)/dt > .04f } == true ||
-            lastTrackedForward?.let { distance(trackedForward,it)/dt > .07f } == true
-        lastTrackedEye=trackedEye;lastTrackedForward=trackedForward
-        val moving = navigating || trackingMoved || lastEye?.let { distance(eye,it)/dt > .08f } == true ||
-            lastForward?.let { distance(forward,it)/dt > .10f } == true ||
-            lastUp?.let { distance(up,it)/dt > .10f } == true
-        lastEye=eye; lastForward=forward; lastUp=up
-        val alpha = stillness.advance(dt,moving,interacting)
+        val alpha = stillness.advance(dt, navigating, interacting)
         fun apply(entity: Entity?, allowed: Boolean, fade: Boolean) {
             entity ?: return
             entity.setOpacity(if (fade) alpha else 1f)
@@ -104,7 +81,7 @@ internal class RoomHudForeground(private val head: Entity, private val room: Ent
             entity.enabled = allowed && (!fade || alpha > .01f)
         }
         apply(pads,padsAllowed,true)
-        apply(panel,panelAllowed,clock)
+        apply(panel,panelAllowed,false)
     }
 
     fun eyeIn(entity: Entity): Vector3 = head.convertPositionTo(zero, entity)
@@ -130,18 +107,11 @@ internal class RoomHudForeground(private val head: Entity, private val room: Ent
 
     fun update(frame: Long, blockers: List<HudOccluder>, pads: Entity?, panel: Entity?,
                modal: Boolean) {
-        val anchorTransform = actionAnchor.components[TransformComponent::class.java] ?: return
-        val physical = panel?.takeIf { it.getParent() == layer || it.getParent() == modalLayer }
-            ?.components?.get(TransformComponent::class.java)
-        val parent = actionAnchor.getParent() ?: return
-        if (panel?.enabled == true && physical != null) {
-            physical.setPosition(parent.convertPositionTo(anchorTransform.position, head))
-            physical.setQuaternion(parent.convertRotationTo(anchorTransform.quaternion, head))
-            physical.setScaleVector(parent.convertScaleTo(anchorTransform.scaleVector, head))
-        }
-        // The tracked pose still updates every frame. Geometry checks only need normal head-motion cadence.
+        // Native parenting already tracks the head every frame. Only test for occlusion here.
         if (frame - lastCheck < 24_000_000L) return
         lastCheck = frame
+        val physical = panel?.takeIf { it.getParent() == layer || it.getParent() == modalLayer }
+            ?.components?.get(TransformComponent::class.java)
         val eye = head.convertPositionTo(zero,room)
         var scale = 1f
         fun allow(target: Vector3, radius: Float) {

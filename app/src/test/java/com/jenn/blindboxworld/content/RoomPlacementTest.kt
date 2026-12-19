@@ -309,18 +309,63 @@ class RoomPlacementTest {
         assertEquals(beforeRebuy,prefs.getInt("coins",0))
     }
 
-    @Test fun shopReturnLeavesRoomForTheMenuAndEverySpotAndRotationHandle() {
-        val chair = Furnishing("test-chair","Armchair",.945f,.934f,.813f,category="chair",price=30)
-        val room = RoomFurnishing(listOf(chair),preferences())
+    @Test fun allShowroomProductsOfferThreeDistinctSitesWithRoomToUseThem() {
+        val source = sequenceOf(java.io.File("src/main"), java.io.File("app/src/main")).first { it.isDirectory }
+        val rows = com.google.gson.JsonParser.parseString(java.io.File(source, "assets/furniture/catalogue.json").readText()).asJsonArray
+        val catalogue = rows.map { entry ->
+            val r = entry.asJsonArray
+            val category = r[2].asString
+            Furnishing(r[0].asString, r[1].asString, r[5].asFloat, r[6].asFloat, r[7].asFloat,
+                wall = category == "frame", tabletop = category in listOf("vase","sculpt","plant") ||
+                    category == "lamp" && r[6].asFloat < 1f, price = r[4].asInt, category = category)
+        }
+        val room = RoomFurnishing(catalogue, preferences())
+        val missing = mutableListOf<String>()
+        for (piece in catalogue) {
+            val options = room.placementOptions(piece.id, emptyList())
+            if (options.map { it.at }.distinct().size != 3) missing += "${piece.id} (${options.size})"
+            for (pose in options) {
+                checkPreview(room,piece,pose)
+                if (!piece.wall) assertTrue(piece.id, room.fitsAt(piece, pose, piece.id))
+                assertTrue(room.placementCue(piece.id, pose).isNotBlank())
+            }
+        }
+        assertTrue("Short of three legal sites: $missing", missing.isEmpty())
+    }
+
+    private fun checkPreview(room: RoomFurnishing, piece: Furnishing, pose: DecorPose) {
+        val start = viewReturningFromShop(3.11f,2.54f)
+        val blockers = roomHudOccluders(room,emptyList())
+        val view = requireNotNull(placementView(piece,pose,RoomSpot(start.x,start.y,start.z),blockers)) { piece.id }
+        assertEquals(start.y,view.y,0f)
+        assertTrue(piece.id,RoomFloor.isWalkable(FloorPoint(view.x,view.z)))
+        val (across,forward) = rotY(pose.at.x-view.x,pose.at.z-view.z,-view.heading)
+        assertEquals(piece.id,0f,across,.001f)
+        assertTrue(piece.id,forward < -1f)
+        if (piece.wall) assertTrue(piece.id,kotlin.math.abs(view.heading-pose.yaw) <= 45f)
+        val layout = FurnitureControlLayout(RoomSpot(view.x,view.y,view.z),blockers)
+        val menu = requireNotNull(layout.menu(view.heading,.55f,listOf(placementVolume(piece,pose)))) { "Menu for ${piece.id} at $pose" }
+        val rotate = requireNotNull(layout.rotate(view.heading,pose.at)) { "Rotate for ${piece.id} at $pose" }
+        assertTrue(piece.id,menu.view.heading <= view.heading)
+        assertTrue(piece.id,rotate.view.heading > view.heading)
+    }
+
+    @Test fun previewsFaceEveryRoomSiteWithTheMenuAndLeftRotationVisible() {
+        val room = RoomFurnishing(emptyList(),preferences())
+        RoomFloor.setFurnishings(room.obstacles())
+        try {
+            for (item in loftPieces.filter { it.movable }) {
+                for (pose in room.placementOptions(item.id,emptyList())) checkPreview(room,item,pose)
+            }
+        } finally { RoomFloor.setFurnishings(null) }
+    }
+
+    @Test fun shopReturnKeepsTheMenuAndOneLeftRotationControlInView() {
         val view = viewReturningFromShop(3.11f,2.54f)
-        val eye = RoomSpot(view.x,view.y,view.z)
-        val spots = room.placementOptions(chair.id,emptyList())
-        val layout = FurnitureControlLayout(eye,roomHudOccluders(room,emptyList()))
-        fun yaw(p: DecorPose) = Math.toDegrees(kotlin.math.atan2(eye.x-p.at.x,eye.z-p.at.z).toDouble()).toFloat()
-        for (p in spots) assertNotNull(layout.spot(placementButtonSpot(chair,p,yaw(p)),.24f))
-        for (p in spots) for (side in listOf(-1,1))
-            assertNotNull(layout.spot(rotationButtonSpot(chair,p,yaw(p),side),.19f))
-        assertNotNull(layout.menu(view.heading,.32f,spots.map { placementVolume(chair,it) }))
+        val room = RoomFurnishing(emptyList(),preferences())
+        val layout = FurnitureControlLayout(RoomSpot(view.x,view.y,view.z),roomHudOccluders(room,emptyList()))
+        assertTrue(requireNotNull(layout.menu(view.heading,.55f,emptyList())).view.heading < view.heading)
+        assertTrue(requireNotNull(layout.rotate(view.heading,null)).view.heading > view.heading)
     }
 
     @Test fun chairPlacementOffersLivingSpaceAndKeepsDisplacedFurniture() {
@@ -356,21 +401,90 @@ class RoomPlacementTest {
         assertFalse("chair" in reopened.placedIds)
     }
 
-    @Test fun rotationButtonsBracketTheViewedPieceAtMidHeight() {
-        val chair = Furnishing("seat","Chair",.8f,1f,.5f)
-        val pose = DecorPose(RoomSpot(1f,.6f,.3f),90f)
-        val left = rotationButtonSpot(chair,pose,0f,-1)
-        val right = rotationButtonSpot(chair,pose,0f,1)
-        assertTrue(left.x + ROTATION_BUTTON_METRES/2 < pose.at.x-chair.depth/2)
-        assertTrue(right.x - ROTATION_BUTTON_METRES/2 > pose.at.x+chair.depth/2)
-        assertEquals(1.1f,right.y,.001f)
-        assertEquals(right.y,left.y,.001f)
-        assertTrue(rotationButtonSpot(chair,pose,180f,-1).x > pose.at.x)
-        val art = loftPieces.first { it.id == "ochre-canvas" }
-        val wall = DecorPose(art.origin!!,art.baseYaw,wallTurns=1)
-        val at = rotationButtonSpot(art,wall,-90f,1)
-        assertEquals(wall.at.y,at.y,.001f)
-        assertTrue(at.z-wall.at.z > art.height/2)
+    @Test fun switchingPreviewsDoesNotPlaceAndCancelNeverWritesAPose() {
+        val prefs = preferences()
+        val room = RoomFurnishing(emptyList(),prefs)
+        for (id in listOf("unboxing-print","chair","mushroom","coffee-table")) {
+            val start = room.pose(id)
+            room.begin(id)
+            val sites = room.placementOptions(id,emptyList())
+            for (i in listOf(1,2,0,2)) {
+                room.previewOption(sites[i],i)
+                assertEquals(sites[i],room.viewedOption(room.placementOptions(id,emptyList())))
+                assertEquals(start,room.pose(id))
+                assertNull(room.target)
+                assertFalse(room.putDown())
+                assertFalse(room.selectOption(id,sites[(i+1)%3],emptyList()))
+            }
+            room.rotate(1)
+            assertEquals(start,room.visualPose(id))
+            assertEquals(sites[2].at,room.preview?.at)
+            assertFalse(room.selectOption(id,sites[2],emptyList()))
+            room.cancel()
+            assertNull(room.preview)
+            assertEquals(start,RoomFurnishing(emptyList(),prefs).pose(id))
+        }
+    }
+
+    @Test fun rotationKeepsTheViewedSiteOrRequiresANewChoiceAndCommitsOnlyOnce() {
+        val prefs = preferences()
+        val room = RoomFurnishing(emptyList(),prefs)
+        for (id in listOf("unboxing-print","chair-a")) {
+            room.begin(id)
+            val original = room.placementOptions(id,emptyList())[2]
+            room.previewOption(original,2)
+            repeat(4) {
+                room.rotate(1)
+                val sites = room.placementOptions(id,emptyList())
+                val selected = room.viewedOption(sites)
+                if (selected == null) {
+                    assertFalse(room.selectOption(id,requireNotNull(room.preview),emptyList()))
+                } else {
+                    assertEquals(original.at,selected.at)
+                    assertEquals(sites[2],selected)
+                }
+                assertFalse(room.putDown())
+            }
+            assertEquals(original,room.preview)
+            assertTrue(room.selectOption(id,original,emptyList()))
+            assertTrue(room.putDown())
+            assertFalse(room.putDown())
+            assertEquals(original,RoomFurnishing(emptyList(),prefs).pose(id))
+        }
+    }
+
+    @Test fun eachOriginalPieceCanReturnToItsAuthoredPositionWhenNothingElseMoved() {
+        val blocked = mutableListOf<String>()
+        for (item in loftPieces.filter { it.movable }) {
+            val room = RoomFurnishing(emptyList(),preferences())
+            val start = room.pose(item.id)
+            room.begin(item.id)
+            val site = room.placementOptions(item.id,emptyList()).first()
+            room.previewOption(site,0)
+            assertTrue(room.selectOption(item.id,site,emptyList()))
+            assertTrue(room.putDown())
+            if (!room.prepareReset(item.id)) {
+                blocked += item.id
+                continue
+            }
+            assertTrue(room.putDown())
+            assertEquals(start,room.pose(item.id))
+            assertFalse(room.needsBase("piggy-bank"))
+            assertFalse(room.needsBase("record-player"))
+        }
+        assertTrue("Unexpectedly blocked $blocked",blocked.isEmpty())
+    }
+
+    @Test fun resetCannotPutAChairOnAnotherItemMovedToItsOldSpace() {
+        val prefs = preferences()
+        val room = RoomFurnishing(emptyList(),prefs)
+        val original = room.pose("chair-a")
+        val next = room.placementOptions("chair-a",emptyList()).first()
+        prefs.edit().putString("decor.chair-a",next.encode()).putString("decor.ottoman",original.encode()).apply()
+        val reopened = RoomFurnishing(emptyList(),prefs)
+        assertFalse(reopened.prepareReset("chair-a"))
+        assertNull(reopened.carrying)
+        assertEquals(next,reopened.pose("chair-a"))
     }
 
     @Test fun widenedDefaultRugContainsTheWholeDisplayStand() {
@@ -383,7 +497,7 @@ class RoomPlacementTest {
         assertEquals(4.04f,r.x+rug.width/2,.001f)
     }
 
-    @Test fun arrowsPreviewInPlaceAndRespectRotatedBounds() {
+    @Test fun rotationPreviewsInPlaceAndRespectsRotatedBounds() {
         val room = RoomFurnishing(emptyList(),preferences())
         room.begin("chair")
         val before = room.pose("chair")
@@ -430,7 +544,13 @@ class RoomPlacementTest {
             assertFalse(room.sell(id,10,emptySet()) { fail() })
         }
         for (piece in loftPieces.filter { it.movable }) {
-            assertEquals(piece.id,3,room.placementOptions(piece.id,emptyList()).size)
+            val choices = room.placementOptions(piece.id, emptyList())
+            assertEquals(piece.id, 3, choices.map { it.at }.distinct().size)
+            choices.forEach { pose ->
+                assertTrue(room.placementCue(piece.id, pose).isNotBlank())
+                if (pose.support.isNotEmpty()) assertEquals("On " + room.pieces.getValue(pose.support).title,
+                    room.placementCue(piece.id, pose))
+            }
         }
         for (id in listOf("chair","coffee-table","dining-table")) {
             val options = room.placementOptions(id,emptyList())

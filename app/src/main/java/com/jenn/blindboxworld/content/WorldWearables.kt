@@ -16,6 +16,7 @@ internal class WorldWearables private constructor(
 
     fun pose(motion: String, changed: Boolean, frameSeconds: Float, rate: Float) {
         val idle = motion == "Idle" || motion == "Float"
+        if (idle && !changed) return
         val track = when (motion) {
             "Idle", "Float", "Swim" -> clips["Walk"]
             "Jump" -> clips["Jump"] ?: clips["Run"]

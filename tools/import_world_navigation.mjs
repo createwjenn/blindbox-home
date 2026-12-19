@@ -101,6 +101,8 @@ async function writeKoi(nav, folder) {
 }
 
 for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3])) {
+    // The orchard builder derives the playable graph, terrain and strawberries together.
+    if (slug === 'strawberlina') continue;
     const config = worldConfig(slug);
     const folderPath = path.join(dist, config.assets);
     const nav = slug === 'secret-capybara-toilet' ? gardenNavigation(folderPath) :
@@ -231,12 +233,6 @@ for (const slug of slugs.filter(id => !process.argv[3] || id === process.argv[3]
         // Inner shelf at the mouth of the blue channel.
         graph.spawnIndex = nodes.findIndex(([x,z]) => x === 2 && z === -8);
         assert.ok(graph.spawnIndex >= 0);
-    }
-    if (slug === 'strawberlina') {
-        graph.spawnIndex = nodes.findIndex(([x,z]) => x === 3 && z === -8);
-        assert.ok(graph.spawnIndex >= 0);
-        // Measured center of the stone tread in the detailed Dream House mesh.
-        nodes[graph.spawnIndex][2] = -1.029;
     }
     writeFileSync(path.join(folder,'navigation.json'),JSON.stringify(graph));
     writePickup(slug, slug === 'tung-tung-tung' ? path.join(dest,'..','tung-wood.glb') : path.join(folder,'pickup.glb'));
