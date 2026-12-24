@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -28,16 +27,6 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 
-// App-owned colors from the existing room library, shared across all three collections.
-private val paper = Color(0xFFFFF1D5) // design-style: fixed-figma-color room library screenshot, cream text
-private val brass = Color(0xFFECC78C) // design-style: fixed-figma-color room library screenshot, coin balance
-private val controlGlass = Color(0xA5404848) // design-style: fixed-figma-color room library screenshot, tab fill
-private val darkInk = Color(0xFF373834) // design-style: fixed-figma-color room library screenshot, selected tab
-private val panelColors = listOf(Color(0xEE494C47), Color(0xF02A2F31)) // design-style: fixed-figma-color room library screenshot, panel gradient
-private val itemBackground = Color(0xFFFFFFFF).copy(alpha = .5f) // design-style: fixed-figma-color user-approved 50% white item surface.
-private val lockedBadge = Color(0xC7393C3C) // design-style: fixed-figma-color room library screenshot, locked caption
-private val actionBadge = Color(0xF6222828) // design-style: fixed-figma-color room library screenshot, action caption
-
 @Composable
 internal fun RoomShopIcon(onClick: () -> Unit) {
     Image(painterResource(R.drawable.room_shop), "Open shop",
@@ -50,15 +39,25 @@ private fun ShopControl(label: String, selected: Boolean = false, enabled: Boole
     Button(onClick = click, enabled = enabled, modifier = Modifier.height(43.dp).spatialHoverEffect(),
         shape = RoundedCornerShape(100.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) paper else controlGlass,
-            contentColor = if (selected) darkInk else paper,
+            containerColor = if (selected) Color.Black else cardSecondary,
+            contentColor = if (selected) Color.White else Color.Black,
         )) {
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
-private enum class LibrarySection(val title: String) {
+internal enum class LibrarySection(val title: String) {
     FURNITURE("Furniture"), ART("Art"), ACCESSORIES("Accessories")
+}
+
+// Owned by the showroom so the same tab and page survive a trip to a product.
+internal class CataloguePosition(art: Boolean = false) {
+    var section by mutableStateOf(if (art) LibrarySection.ART else LibrarySection.FURNITURE)
+        private set
+    var page by mutableIntStateOf(0)
+    fun show(tab: LibrarySection) {
+        if (tab != section) { section = tab; page = 0 }
+    }
 }
 
 private const val LIBRARY_COLUMNS = 4
@@ -72,13 +71,16 @@ internal fun RoomLibrary(
     unlockedAccessories: Set<String>,
     onTryAccessory: ((Accessory) -> Unit)?,
     onClose: () -> Unit,
-    onBuy: (String) -> Unit,
+    catalogue: CataloguePosition? = null,
+    notice: String? = null,
+    onSelect: (String) -> Unit,
 ) {
     val swapping = furnishing.swapSource != null
-    var section by remember(swapping) { mutableStateOf(if (swapping) LibrarySection.ART else LibrarySection.FURNITURE) }
+    val position = catalogue ?: remember(swapping) { CataloguePosition(art = swapping) }
+    val section = position.section
     var swapError by remember(furnishing.swapSource) { mutableStateOf(false) }
     var itemNotice by remember { mutableStateOf<String?>(null) }
-    var page by remember(section) { mutableIntStateOf(0) }
+    val page = position.page
     val decor = when (section) {
         LibrarySection.FURNITURE -> furnishing.catalogue.filter { it.category != "frame" } + loftPieces.filter { it.movable && !it.wall }
         LibrarySection.ART -> if (swapping) {
@@ -93,13 +95,13 @@ internal fun RoomLibrary(
     val shape = RoundedCornerShape(30.dp)
 
     Column(Modifier.width(PICKER_WIDTH_DP.dp).clip(shape)
-        .background(Brush.verticalGradient(panelColors)).padding(20.dp)) {
+        .background(Color.White).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (swapping) "Swap artwork" else "Shop", color = paper, fontWeight = FontWeight.Bold, fontSize = 28.sp, modifier = Modifier.weight(1f))
+            Text(if (swapping) "Swap artwork" else if (catalogue != null) "Full catalogue" else "Shop", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 28.sp, modifier = Modifier.weight(1f))
             Row(Modifier.padding(end = 15.dp).semantics(mergeDescendants = true) {
                 contentDescription = "$balance ${if (balance == 1) "coin" else "coins"}"
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("$balance", color = paper, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("$balance", color = Color.Black, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Image(painterResource(R.drawable.shop_coin), null, modifier = Modifier.size(30.dp))
             }
             ShopControl("Close", click = onClose)
@@ -110,16 +112,16 @@ internal fun RoomLibrary(
                 count == 0 -> "Collect or buy another artwork to swap."
                 swapError -> "This artwork needs more wall space."
                 else -> "Choose artwork for this spot."
-            }, color = paper, fontSize = 18.sp)
+            }, color = Color.Black, fontSize = 18.sp)
             else for (tab in LibrarySection.values()) {
-                ShopControl(tab.title, selected = section == tab) { section = tab }
+                ShopControl(tab.title, selected = section == tab) { position.show(tab); itemNotice = null }
             }
             Spacer(Modifier.weight(1f))
-            ShopControl("Previous", enabled = page > 0) { page-- }
-            Text("${page + 1} / $pages", fontSize = 16.sp, color = paper)
-            ShopControl("Next", enabled = page + 1 < pages) { page++ }
+            ShopControl("Previous", enabled = page > 0) { position.page-- }
+            Text("${page + 1} / $pages", fontSize = 16.sp, color = Color.Black)
+            ShopControl("Next", enabled = page + 1 < pages) { position.page++ }
         }
-        itemNotice?.let { Text(it, color = paper, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp)) }
+        (notice ?: itemNotice)?.let { Text(it, color = Color.Black, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(LIBRARY_ROWS) { row ->
@@ -140,6 +142,10 @@ internal fun RoomLibrary(
                             }
                             LibraryTile(accessory.name, accessory.thumbnail, label, !owned, cell,
                                 onClick = action?.let { open -> { open(accessory) } })
+                        } else if (catalogue != null) {
+                            val item = decor[index]
+                            LibraryTile(item.title, item.thumbnail, "View product", false, cell,
+                                preview = true, onClick = { onSelect(item.id) })
                         } else {
                             val item = decor[index]
                             val owned = furnishing.ownedCopies(item).isNotEmpty()
@@ -163,7 +169,7 @@ internal fun RoomLibrary(
                                     if (!fits) swapError = true
                                     else if (locked) itemNotice = if (painting) "Win this world to unlock its painting."
                                         else "${item.title}: needs ${furnishing.buyPrice(item)} coins. You have $balance (${furnishing.buyPrice(item) - balance} more needed)."
-                                    else { itemNotice = null; if (swapping) swapError = !furnishing.swapArt(item.id) else onBuy(item.id) }
+                                    else { itemNotice = null; if (swapping) swapError = !furnishing.swapArt(item.id) else onSelect(item.id) }
                                 })
                         }
                     }
@@ -180,25 +186,28 @@ private fun LibraryTile(
     label: String,
     locked: Boolean,
     modifier: Modifier,
+    preview: Boolean = false,
     onClick: (() -> Unit)?,
 ) {
     val shape = RoundedCornerShape(18.dp)
-    Column(modifier.clip(shape).background(itemBackground)
+    Column(modifier.clip(shape).background(if (preview) cardSecondary.copy(alpha = .35f) else cardSecondary)
         .then(if (onClick != null) Modifier.spatialHoverEffect() else Modifier)
         .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
         .semantics(mergeDescendants = true) { contentDescription = "$title, $label" }
         .padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (thumbnail == 0) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Text("Loft original", color = darkInk, fontSize = 18.sp)
+            Text("Loft original", color = Color.Black, fontSize = 18.sp)
         } else Image(painterResource(thumbnail), null, modifier = Modifier.fillMaxWidth().weight(1f)
             .alpha(if (locked) .70f else 1f), contentScale = ContentScale.Fit)
         Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
             Text(title, fontSize = 15.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
-                color = darkInk, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = Color.Black, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.fillMaxWidth().height(28.dp).background(if (locked) lockedBadge else actionBadge,
+        val fill = when { preview -> cardSecondary; locked -> Color.LightGray; else -> Color.Black }
+        val ink = when { preview -> Color.Black; locked -> Color.DarkGray; else -> Color.White }
+        Box(Modifier.fillMaxWidth().height(if (preview) 36.dp else 28.dp).background(fill,
             RoundedCornerShape(100.dp)), contentAlignment = Alignment.Center) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (locked) paper else brass, maxLines = 1)
+            Text(label, fontSize = if (preview) 16.sp else 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
 }

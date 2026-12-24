@@ -225,6 +225,9 @@ def export_mesh(source, world, panorama):
                             pos[ids], normals[ids], tile_uv, remap, png.getvalue())
         total += len(triangles)
     assert total == len(indices)
+    if world == 'tralalero-tralala':
+        from temple_water_uv import repair_water_uv
+        repair_water_uv(folder)
     if world == "niu-lai":
         from valley_highlands import finish_highlands
         finish_highlands(folder, panorama)

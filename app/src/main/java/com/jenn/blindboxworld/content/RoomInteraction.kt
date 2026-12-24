@@ -28,7 +28,7 @@ internal const val MENU_CLOSE_GAP = 12
 internal fun RoomMenuClose(close: () -> Unit) {
     Button(onClick=close, shape=CircleShape, contentPadding=PaddingValues(0.dp),
         modifier=Modifier.padding(bottom=MENU_CLOSE_GAP.dp).size(MENU_CLOSE_SIZE.dp).spatialHoverEffect()
-            .semantics { contentDescription = "Close menu and step back" }) { Image(painterResource(R.drawable.room_close), null, Modifier.size(28.dp)) }
+            .semantics { contentDescription = "Close menu" }) { Image(painterResource(R.drawable.room_close), null, Modifier.size(28.dp)) }
 }
 
 @Composable
@@ -131,22 +131,26 @@ internal data class ArtPickerPlacement(val view: LoftView, val width: Float)
 
 /** Pick a stationary, room-space position. Test the cone occupied by the whole card,
  * including its close button, so an oblique wall or shelf cannot slice off a column. */
-internal fun artPickerPlacement(eye: RoomSpot, frame: DecorPose, blockers: List<HudOccluder>): ArtPickerPlacement {
+internal fun artPickerPlacement(eye: RoomSpot, frame: DecorPose, blockers: List<HudOccluder>): ArtPickerPlacement =
+    collectionPlacement(eye, frame, blockers, 1.65f, ART_PICKER_WIDTH, preferFullWidth = true)
+
+internal fun collectionPlacement(eye: RoomSpot, frame: DecorPose, blockers: List<HudOccluder>,
+                                 distance: Float, width: Float, preferFullWidth: Boolean = false): ArtPickerPlacement {
     val origin = Vector3(eye.x, eye.y, eye.z)
     val dx = eye.x - frame.at.x
     val dz = eye.z - frame.at.z
     val facing = if (hypot(dx, dz) > .01f) Math.toDegrees(atan2(dx, dz).toDouble()).toFloat() else frame.yaw
-    val distance = 1.65f
     var best: ArtPickerPlacement? = null
     for (angle in listOf(0f, 20f, -20f, 40f, -40f, 65f, -65f, 90f, -90f, 115f, -115f, 140f, -140f, 180f)) {
         val yaw = facing + angle
         val (x, z) = rotY(0f, -distance, yaw)
         val end = Vector3(eye.x+x, eye.y-.09f, eye.z+z)
-        val limit = blockers.minOfOrNull { it.entry(origin, end, .72f) } ?: 1f
+        val limit = blockers.minOfOrNull { it.entry(origin, end, width * .66f) } ?: 1f
         val scale = if (limit >= 1f) 1f else (limit*.94f).coerceAtLeast(.03f)
         val candidate = ArtPickerPlacement(LoftView(eye.x+x*scale, eye.y-.09f*scale, eye.z+z*scale, yaw),
-            ART_PICKER_WIDTH*scale)
-        if (scale == 1f) return candidate
+            width*scale)
+        // Keep the panel beside the selected object when a slightly closer fit is enough.
+        if (scale == 1f || (!preferFullWidth && angle == 0f && scale >= .72f)) return candidate
         if (best == null || candidate.width > best.width) best = candidate
     }
     return requireNotNull(best)

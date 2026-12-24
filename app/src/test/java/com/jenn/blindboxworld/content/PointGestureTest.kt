@@ -45,6 +45,18 @@ class PointGestureTest {
         assertEquals(0, combinedPointDirection(1, -1))
     }
 
+    @Test fun aStillOpenHandNeverStartsAnOrbitWhileNodding() {
+        val latch = PointTurnLatch()
+        val openHand = hand(1, listOf(Index.MIDDLE_TIP, Index.RING_TIP, Index.LITTLE_TIP)
+            .associateWith { Vector3(.095f, -.02f, 0f) })
+        for (i in 0..180) {
+            val pitch = Math.toRadians((i - 90).toDouble())
+            val axis = Vector3(kotlin.math.cos(pitch).toFloat(), 0f, 0f)
+            val side = lateralPointDirection(openHand, axis, 1, 0f)
+            assertEquals(0, latch.sample(side, i * 16L))
+        }
+    }
+
     @Test fun rejectsOpenPinchPinchingAndIncompletePoses() {
         val openPinch = mapOf(Index.THUMB_TIP to Vector3(.08f,.047f,0f))
         assertEquals(0, lateralPointDirection(hand(1, openPinch), right, 1, 0f))

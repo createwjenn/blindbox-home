@@ -249,7 +249,7 @@ private class PondWaves(data: DataInputStream) : WaterLayer {
     override fun createMesh() = createWaterMesh(xyz, rgba, indices, bounds)
 }
 
-/** Animated streaks aligned to the scanned waterfall in Niu Lai's original world-waterfall.js. */
+/** Animated streaks aligned to the scanned waterfall in Niu's original world-waterfall.js. */
 internal class Waterfall(data: DataInputStream) : WaterLayer {
     private val columns = 65
     private val rows = 73

@@ -28,6 +28,7 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -202,29 +203,31 @@ private fun DoorLanding(tracking: HMDTrackingProvider?, entry: EntryLoad, reset:
     SpatialView(modifier = tapDoor, attachments = {
         AttachmentPanel("entryLoading") { EntranceLoading(entry) }
         AttachmentPanel("exitApp") {
+            val primaryColors = ButtonDefaults.buttonColors(containerColor = cardInk, contentColor = cardSurface)
+            val secondaryColors = ButtonDefaults.buttonColors(containerColor = cardSecondary, contentColor = cardInk)
             val button = Modifier.width(buttonWidth).heightIn(min = 64.dp).spatialHoverEffect()
             Column(modifier = Modifier.width(buttonWidth).trackPanelPress(doorInput, "landing").onSizeChanged { size ->
                 if (size.width > 0) actionsAspect = size.height.toFloat() / size.width
             }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (confirmingReset) {
-                    Text("Erase your collection and room?", color = Color.White,
-                        modifier = Modifier.background(Color(0xEE211D1A), RoundedCornerShape(12.dp)).padding(10.dp))
+                    Text("Erase your collection and room?", color = cardInk,
+                        modifier = Modifier.background(cardSurface, RoundedCornerShape(12.dp)).padding(10.dp))
                     Button(onClick = {
                         if (ready && !disposed && confirmingReset) {
                             reset()
                             confirmingReset = false
                             enterDoor()
                         }
-                    }, modifier = button) { Text("Reset and start over") }
-                    Button(onClick = { confirmingReset = false }, modifier = button) { Text("Cancel") }
+                    }, colors = secondaryColors, modifier = button) { Text("Reset and start over") }
+                    Button(onClick = { confirmingReset = false }, colors = primaryColors, modifier = button) { Text("Cancel") }
                 } else {
-                    Button(onClick = { enterDoor() }, enabled = ready, modifier = button) { Text("Enter room") }
+                    Button(onClick = { enterDoor() }, enabled = ready, colors = primaryColors, modifier = button) { Text("Enter room") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val secondary = Modifier.weight(1f).heightIn(min = 64.dp).spatialHoverEffect()
-                        Button(onClick = { if (ready && !disposed) confirmingReset = true }, modifier = secondary) {
+                        Button(onClick = { if (ready && !disposed) confirmingReset = true }, colors = secondaryColors, modifier = secondary) {
                             Text("Reset")
                         }
-                        Button(onClick = { exitBlindboxGame(context) }, modifier = secondary.semantics {
+                        Button(onClick = { exitBlindboxGame(context) }, colors = secondaryColors, modifier = secondary.semantics {
                             contentDescription = "Exit app, exit to PICO Home"
                         }) { Text("Exit app") }
                     }

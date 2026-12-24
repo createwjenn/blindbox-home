@@ -10,7 +10,7 @@ enum class Rarity(val color: Color4, val sfx: String, val label: String) {
     SECRET(Color4(1f, 0.78f, 0.18f, 1f), "reveal_secret", "Secret"),
 }
 
-/** Rig and neck heights come from the website mesh bounds and neck/head inverse bind matrices. */
+/** Rig and neck heights use each actor’s local mesh and skeleton coordinates. */
 data class FigureInfo(
     val id: String, val rarity: Rarity, val sections: Int, val actorRigHeight: Float,
     val collectible: String, val swimNeckHeight: Float? = null,
@@ -30,7 +30,7 @@ data class FigureInfo(
 }
 
 val FIGURES = listOf(
-    FigureInfo("niu-lai", Rarity.COMMON, 2, .9745f, "pink flowers", .518f),
+    FigureInfo("niu-lai", Rarity.COMMON, 2, .98f, "pink flowers", .518f),
     FigureInfo("strawberlina", Rarity.COMMON, 4, .9797f, "strawberries"),
     FigureInfo("bananito", Rarity.COMMON, 5, .9767f, "bananas"),
     FigureInfo("tung-tung-tung", Rarity.RARE, 5, .8963f, "wood chunks", .481f),
@@ -41,7 +41,8 @@ val FIGURES = listOf(
 )
 val FIGURE_IDS = FIGURES.map { it.id }
 fun infoOf(id: String) = FIGURES.first { it.id == id }
-fun nameOf(id: String) = id.split("-").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+// Keep the existing valley key so saves, unlocks and equipped accessories survive.
+fun nameOf(id: String) = if (id == "niu-lai") "Niu" else id.split("-").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
 /** All figure .glb files are ~0.98 m tall with the base at y = 0; scale = height / 0.98. */
 const val FIGURE_GLB_HEIGHT = 0.98f

@@ -28,8 +28,10 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
-// Shared secondary surface for world actions, per the black-and-white card design.
-private val worldSecondary = Color(0xFFECECEE) // design-style: fixed-figma-color Requested light grey secondary treatment.
+// The home and world introductions define the palette for action cards throughout the app.
+internal val cardInk = Color(0xFF000000) // design-style: fixed-figma-color Requested black text and primary actions.
+internal val cardSurface = Color(0xFFFFFFFF) // design-style: fixed-figma-color Requested white cards.
+internal val cardSecondary = Color(0xFFECECEE) // design-style: fixed-figma-color Requested light grey secondary treatment.
 internal const val WORLD_WELCOME_DP = 520
 
 @Composable
@@ -56,7 +58,7 @@ internal fun WorldWelcome(figure: String, start: () -> Unit, back: () -> Unit) {
         BasicText(subtitle, style = PicoTheme.typography.bodyLarge.copy(color = Color.Black,
             fontSize = 20.sp, lineHeight = 26.sp, textAlign = TextAlign.Center),
             inlineContent = mapOf("coin" to coin))
-        Row(Modifier.background(worldSecondary, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+        Row(Modifier.background(cardSecondary, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaintingLock(Color.Black, Modifier.size(18.dp))
             Text("Complete <${PAINTING_TIME_MS / 1000}s to unlock secret painting", color = Color.Black, fontSize = 16.sp)
@@ -69,7 +71,7 @@ internal fun WorldWelcome(figure: String, start: () -> Unit, back: () -> Unit) {
 @Composable
 internal fun WorldAction(label: String, primary: Boolean = false, action: () -> Unit) {
     Button(onClick = action, modifier = Modifier.fillMaxWidth().height(52.dp).spatialHoverEffect(), shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(containerColor = if (primary) Color.Black else worldSecondary,
+        colors = ButtonDefaults.buttonColors(containerColor = if (primary) Color.Black else cardSecondary,
             contentColor = if (primary) Color.White else Color.Black)) {
         Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }

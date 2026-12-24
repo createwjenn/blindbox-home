@@ -17,6 +17,7 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.withFrameNanos
 import kotlin.math.max
 
 private fun Entity.allNamedGroups(groups: MutableMap<String,Entity>) {
@@ -329,6 +330,7 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
         }
         var spin = 180f
         var lastTick = SystemClock.uptimeMillis()
+        var nextRefresh = lastTick
         while (root.valid && shell.valid) {
             val now = SystemClock.uptimeMillis()
             if (record.isPlaying) {
@@ -336,6 +338,11 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
                 discs.forEach { it.components[TransformComponent::class.java]?.setEulerAngles(EulerAngles(0f,spin,0f)) }
             }
             lastTick = now
+            if (now < nextRefresh) {
+                withFrameNanos { }
+                continue
+            }
+            nextRefresh = now + 32L
             refreshFurniture()
             val focus = focused()
             val selected = focus?.let { models[it] ?: externalModel(it) }
@@ -360,7 +367,7 @@ internal suspend fun decorateRoom(context: Context, shell:Entity, root:Entity, c
                     hint.brightness(brightness)
                 } else hint.brightness(0f)
             }
-            delay(32)
+            if (record.isPlaying) withFrameNanos { } else delay(32)
         }
     } finally {
         // Action proxies belong to this decoration pass, including proxies on imported groups.

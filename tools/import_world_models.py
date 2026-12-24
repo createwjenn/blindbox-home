@@ -353,7 +353,9 @@ if __name__ == '__main__':
             if slug != 'strawberlina':
                 sx, sy, sz = nav['spawn']
                 export_sections(source / 'ceramic.spz', destination, (sx, -sy-.66, -sz-1.08), tile_beach=slug == 'bananito')
-            export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
+            # Niu's original voxel rig is owned by build_niu.py, not the website import.
+            if slug != 'niu-lai':
+                export_actor(args.dist / 'assets' / 'world-characters' / f'{slug}.glb', destination / 'actor.glb')
         if slug in ('secret-capybara-toilet', 'tralalero-tralala', 'niu-lai', 'tung-tung-tung'):
             export_shorelines(nav, destination)
         else:

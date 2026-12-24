@@ -1,5 +1,7 @@
-"""Combine actual shipped merchandise and showroom shell for Editor review (not runtime)."""
-import json,struct,math,copy
+"""Build the Editor preview and placement data. Then run
+node tools/optimize_interiors.mjs --shop-only to bake the runtime showroom.
+"""
+import json,struct,math,copy,re
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];out=R/'design/shop-source'
 def read(p):
@@ -9,7 +11,7 @@ rows=json.loads((R/'app/src/main/assets/furniture/catalogue.json').read_text());
 for row in rows:
  id,title,kind,_,price,w,h,depth=row
  if kind=='frame':
-  i=art;art+=1;x,y,z,yaw=-3.6+(i%6)*1.4,1.5,-7.8,0
+  i=art;art+=1;x,y,z,yaw=-3.6+(i%6)*1.15,1.5,-7.8,0
  elif h<.74 and w<.65 and depth<.65:
   i=small;small+=1
   if i>=36:continue
@@ -17,15 +19,13 @@ for row in rows:
  else:
   i=large;large+=1
   if i>=12:continue
-  x,y,z,yaw=4.6-(i//6)*1.9,0,-5.8+(i%6)*2.1,-90
+  x,y,z,yaw=4.6-(i//6)*3.6,0,-5.8+(i%6)*2.1,-90
  a,b=read(R/'app/src/main/assets/furniture'/f'{id}.glb')
  # Keep the original home's deliberately bright materials untouched.
  for material in a.get('materials',[]):
-  if not any(word in material.get('name','').lower() for word in ('led','emissive','bulb','filament')):
+  # “Oiled” veneer is wood, not an LED.
+  if not re.search(r'\b(led|emissive|bulb|filament)\b', material.get('name',''), re.I):
    material.pop('emissiveFactor',None)
- shopdir=R/'app/src/main/assets/shop/items';shopdir.mkdir(parents=True,exist_ok=True)
- material_json=json.dumps(a,separators=(',',':')).encode();material_json+=b' '*((-len(material_json))%4)
- (shopdir/f'{id}.glb').write_bytes(b'glTF'+struct.pack('<II',2,28+len(material_json)+len(b))+struct.pack('<I4s',len(material_json),b'JSON')+material_json+struct.pack('<I4s',len(b),b'BIN\0')+b)
  assert len(a['nodes'])==1 and 'matrix' not in a['nodes'][0] and 'translation' not in a['nodes'][0],id
  bounds=[a['accessors'][p['attributes']['POSITION']] for m in a['meshes'] for p in m['primitives']]
  lo=[min(t['min'][k] for t in bounds) for k in range(3)];hi=[max(t['max'][k] for t in bounds) for k in range(3)]

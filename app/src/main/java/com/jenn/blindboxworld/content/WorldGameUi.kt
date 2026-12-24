@@ -4,11 +4,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalDensity
 import com.pico.spatial.ui.design.ButtonDefaults
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -76,10 +73,10 @@ internal fun clockText(ms: Long) = String.format(Locale.ROOT, "%02d:%02d.%d", ms
 
 @Composable
 internal fun ActionCard(width: Int = 320, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(28.dp)
     Column(
         Modifier.width(width.dp)
-            .background(Brush.verticalGradient(listOf(Color(0xFF404549), Color(0xFF1C2829))), shape)
+            .background(cardSurface, shape)
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
@@ -88,37 +85,31 @@ internal fun ActionCard(width: Int = 320, content: @Composable ColumnScope.() ->
 
 @Composable
 internal fun CardAction(label: String, primary: Boolean = false, enabled: Boolean = true,
-                        selected: Boolean = false, accent: Boolean = false, action: () -> Unit) {
-    val shape = RoundedCornerShape(with(LocalDensity.current) { 100f.toDp() })
+                        selected: Boolean = false, modifier: Modifier = Modifier, action: () -> Unit) {
+    val shape = RoundedCornerShape(50)
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
+    val strong = primary || selected
     val background = when {
-        accent && !enabled -> Color.Black
-        accent && pressed -> Color(0xFFE7B645)
-        accent && hovered -> Color(0xFFFFE492)
-        accent -> Gold
-        pressed -> Color(0xFF566468)
-        selected -> Color(0xFF405351)
-        hovered -> Color(0xFF263235)
-        else -> Color.Black
+        !enabled -> cardSecondary
+        strong && pressed -> Color.DarkGray
+        strong && hovered -> cardInk.copy(alpha = .83f)
+        strong -> cardInk
+        pressed -> Color.LightGray
+        hovered -> cardInk.copy(alpha = .14f)
+        else -> cardSecondary
     }
     Button(
-        onClick = action,
-        enabled = enabled,
-        interactionSource = interactions,
-        shape = shape,
-        modifier = Modifier.fillMaxWidth().then(if (enabled) Modifier.spatialHoverEffect() else Modifier).clip(shape)
-            .then(when {
-                selected -> Modifier.border(2.dp, Gold, shape)
-                hovered -> Modifier.border(1.dp, Color.White.copy(alpha = .68f), shape)
-                primary -> Modifier.border(1.dp, Color(0xFF879091), shape)
-                else -> Modifier
-            }),
-        colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = Color.White),
+        onClick = action, enabled = enabled, interactionSource = interactions, shape = shape,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = modifier.fillMaxWidth().height(52.dp)
+            .then(if (enabled) Modifier.spatialHoverEffect() else Modifier),
+        colors = ButtonDefaults.buttonColors(containerColor = background,
+            contentColor = if (!enabled) Color.DarkGray else if (strong) cardSurface else cardInk),
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            color = if (!accent) Color.Unspecified else if (enabled) Color(0xFF26231C) else Color(0xFFD2D7D5))
+        Text(label, fontSize = 19.sp,
+            fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -134,10 +125,10 @@ internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int,
             delay(80)
         }
     }
-    val ink = Color(0xFF1D292B)
+    val ink = cardInk
     val shape = RoundedCornerShape(24.dp)
-    Column(Modifier.width(280.dp).background(Color.White.copy(alpha=.82f),shape)
-        .border(1.dp,Color.White.copy(alpha=.9f),shape).padding(14.dp),
+    Column(Modifier.width(280.dp).background(cardSurface,shape)
+        .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth()) {
             for ((label,value) in listOf("Time" to clockText(time),"Collected" to "$collected / $total")) {
@@ -155,8 +146,6 @@ internal fun CharacterStatusCard(round: WorldRound, collected: Int, total: Int,
     }
 }
 
-private val resultCream = Color(0xFFFFF4DC)
-private val resultGreen = Color(0xFFD9EB97)
 internal const val WORLD_PANEL_DP = 800
 
 @Composable
@@ -175,40 +164,28 @@ internal fun PaintingLock(color: Color, modifier: Modifier) {
 internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, collected: Boolean,
                          claim: () -> Unit, restart: () -> Unit, back: () -> Unit) {
     val name = nameOf(figure)
-    val dark = Color(0xFF442F32)
-    val tint = when (figure) {
-        "niu-lai" -> Color(0xFFE6D4B7)
-        "strawberlina" -> Color(0xFFF2B3AC)
-        "bananito" -> Color(0xFFEED080)
-        "tung-tung-tung" -> Color(0xFFDAB79A)
-        "tralalero-tralala" -> Color(0xFFAFD3D9)
-        "chill-guy" -> Color(0xFFBCCD9B)
-        "secret-capybara-toilet" -> Color(0xFFE4C390)
-        else -> Color(0xFFF0C3C8)
-    }
     val shape = RoundedCornerShape(32.dp)
     Row(Modifier.size(WORLD_PANEL_DP.dp, 480.dp).clip(shape)
-        .background(Brush.verticalGradient(listOf(Color(0xFF654744), Color(0xFF35282C))))
+        .background(cardSurface)
         .padding(24.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Box(Modifier.width(300.dp).fillMaxHeight().clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(tint, Color(0xFFDFBDA6)))),
+            .background(cardSecondary),
             contentAlignment = Alignment.Center) {
             Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(158.dp, 248.dp).border(9.dp, Color(0xFF805732))
-                    .padding(9.dp).border(3.dp, Color(0xFFF0CA89)).padding(3.dp)
-                    .background(Color(0xFF69595A)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(158.dp, 248.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color.DarkGray), contentAlignment = Alignment.Center) {
                     if (eligible) {
                         Image(painterResource(worldPaintingArt(figure)), "$name’s world painting",
                             Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            PaintingLock(resultCream, Modifier.size(43.dp))
-                            Text("Locked", color = resultCream, fontSize = 17.sp)
+                            PaintingLock(cardSurface, Modifier.size(43.dp))
+                            Text("Locked", color = cardSurface, fontSize = 17.sp)
                         }
                     }
                 }
-                Text("To unlock the painting, collect all $WORLD_PICKUPS items in under ${PAINTING_TIME_MS / 1000} seconds.", color = dark,
+                Text("To unlock the painting, collect all $WORLD_PICKUPS items in under ${PAINTING_TIME_MS / 1000} seconds.", color = cardInk,
                     textAlign = TextAlign.Center, fontSize = 18.sp, lineHeight = 21.sp)
                 ResultButton(if (collected) "Painting collected" else "Collect painting", true,
                     enabled = eligible && !collected && !round.preview, onClick = claim)
@@ -218,17 +195,17 @@ internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, c
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(worldPortraitArt(figure)), name, Modifier.size(76.dp))
                 Column {
-                    Text(if (round.preview) "Result preview" else "World complete", color = resultGreen,
+                    Text(if (round.preview) "Result preview" else "World complete", color = cardInk,
                         fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(name, color = resultCream, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(name, color = cardInk, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column {
-                Text(clockText(round.elapsed), color = resultCream, fontSize = 58.sp, fontWeight = FontWeight.Bold)
-                Text("$WORLD_PICKUPS / $WORLD_PICKUPS ${infoOf(figure).collectible}", color = resultCream, fontSize = 22.sp)
-                if (!round.preview) Text("+${round.reward()} coins", color = resultGreen, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(clockText(round.elapsed), color = cardInk, fontSize = 58.sp, fontWeight = FontWeight.Bold)
+                Text("$WORLD_PICKUPS / $WORLD_PICKUPS ${infoOf(figure).collectible}", color = cardInk, fontSize = 22.sp)
+                if (!round.preview) Text("+${round.reward()} coins", color = cardInk, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
-            if (collected) Text("Find this painting in your furniture collection.", color = resultCream,
+            if (collected) Text("Find this painting in your furniture collection.", color = cardInk,
                 fontSize = 19.sp, lineHeight = 21.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ResultButton("Play again", false, onClick = restart)
@@ -241,8 +218,8 @@ internal fun WorldResult(round: WorldRound, figure: String, eligible: Boolean, c
 @Composable
 private fun ResultButton(label: String, primary: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(100.dp), modifier = Modifier.height(52.dp).then(if (enabled) Modifier.spatialHoverEffect() else Modifier),
-        colors = ButtonDefaults.buttonColors(containerColor = if (primary) resultGreen else Color(0xFF705652),
-            contentColor = if (primary) Color(0xFF422D30) else resultCream)) {
+        colors = ButtonDefaults.buttonColors(containerColor = if (primary) cardInk else cardSecondary,
+            contentColor = if (primary) cardSurface else cardInk)) {
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     }
 }

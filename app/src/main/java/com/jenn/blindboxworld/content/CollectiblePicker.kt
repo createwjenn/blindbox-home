@@ -44,9 +44,9 @@ private const val HEADER_HEIGHT = 48
 private const val HEADER_GAP = 12
 private const val CARD_HEIGHT = 264
 private const val PODIUM_CENTER = .73f
-internal val collectionPanel = PanelBack.copy(alpha = 1f)
-internal val collectionTile = Color(0xFF51433F)
-internal val collectionCaption = Color(0xFF352B2D)
+internal val collectionPanel = Color.White
+internal val collectionTile = cardSecondary
+internal val collectionCaption = Color.Black.copy(alpha = .10f)
 
 @Composable
 internal fun CollectiblePicker(
@@ -63,17 +63,17 @@ internal fun CollectiblePicker(
             .background(collectionPanel)
             .padding(horizontal = 20.dp, vertical = PANE_PADDING_Y.dp)) {
             Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Change collectible", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                Text("Change collectible", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.Black,
                     modifier = Modifier.weight(1f), maxLines = 1)
                 if (pageCount > 1) {
                     PageArrow(false, page > 0) { onPage(page - 1) }
-                    Text("${page + 1} / $pageCount", fontSize = 17.sp, color = Color.White,
+                    Text("${page + 1} / $pageCount", fontSize = 17.sp, color = Color.Black,
                         modifier = Modifier.padding(horizontal = 8.dp))
                     PageArrow(true, page + 1 < pageCount) { onPage(page + 1) }
                     Spacer(Modifier.width(14.dp))
                 }
                 Button(onClick = onClose, modifier = Modifier.height(42.dp).spatialHoverEffect(),
-                    colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
+                    colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.Black)) {
                     Text("Close", fontSize = 17.sp)
                 }
             }
@@ -85,12 +85,12 @@ internal fun CollectiblePicker(
                             FigureCard(id, id == displayed) { onSelect(id) }
                             if (id == displayed) {
                                 Box(Modifier.size(CARD_WIDTH.dp, 44.dp), contentAlignment = Alignment.Center) {
-                                    Text("On display", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("On display", color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             } else {
                                 Button(onClick = { onSelect(id) }, modifier = Modifier.size(CARD_WIDTH.dp, 44.dp).spatialHoverEffect()
                                     .semantics { contentDescription = "Display ${nameOf(id)}" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Cream, contentColor = collectionCaption)) {
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White)) {
                                     Text("Display", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
@@ -107,11 +107,11 @@ private fun PageArrow(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val description = if (forward) "Next page" else "Previous page"
     Button(onClick = onClick, enabled = enabled,
         modifier = Modifier.height(42.dp).then(if (enabled) Modifier.spatialHoverEffect() else Modifier).semantics { contentDescription = description },
-        colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.White)) {
+        colors = ButtonDefaults.buttonColors(containerColor = collectionTile, contentColor = Color.Black)) {
         Canvas(Modifier.size(19.dp)) {
             val x = if (forward) .35f else .65f
             val tip = Offset(size.width * (1f - x), size.height * .5f)
-            val color = if (enabled) Color.White else Cream
+            val color = if (enabled) Color.Black else Color.Gray
             drawLine(color, Offset(size.width * x, size.height * .16f), tip, 2.6.dp.toPx(), StrokeCap.Round)
             drawLine(color, tip, Offset(size.width * x, size.height * .84f), 2.6.dp.toPx(), StrokeCap.Round)
         }
@@ -132,19 +132,19 @@ private fun FigureCard(id: String, active: Boolean, select: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             drawOval(collectionCaption, Offset(size.width * .11f, size.height * .703f),
                 Size(size.width * .78f, size.height * .078f))
-            drawOval(Cream.copy(alpha = .35f), Offset(size.width * .14f, size.height * (PODIUM_CENTER - .034f)),
+            drawOval(Color.White, Offset(size.width * .14f, size.height * (PODIUM_CENTER - .034f)),
                 Size(size.width * .72f, size.height * .068f))
         }
         Row(Modifier.align(Alignment.TopCenter).padding(top = 11.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text(if (active) "✓  On display" else infoOf(id).rarity.label,
-                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(collectionCaption, RoundedCornerShape(20.dp))
+                color = if (active) Color.White else Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(if (active) Color.Black else Color.White, RoundedCornerShape(20.dp))
                     .padding(horizontal = 11.dp, vertical = 4.dp))
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp).background(collectionCaption).padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center) {
-            Text(nameOf(id), fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            Text(nameOf(id), fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Color.Black,
                 maxLines = 2, textAlign = TextAlign.Center)
         }
     }
@@ -170,13 +170,13 @@ internal fun CollectiblePickerPreview(foreground: RoomHudForeground?, ids: List<
             group.addChild(lamp)
             foreground.addPreviewLight(lamp, 30f)
             previewLight = lamp
-            foreground.modalLayer.addChild(group)
+            foreground.collectionAnchor.addChild(group)
             ids.forEachIndexed { index, id ->
                 val x = (index - (ids.size - 1) / 2f) * (CARD_WIDTH + CARD_GAP) * units
                 val model = loadDressedFigure(id, outfits[id].orEmpty())
                 foreground.sortPreview(model)
                 val podium = Vector3(x, podiumY * units, 0f)
-                val eye = foreground.eyeIn(group)
+                val eye = Vector3(0f, 0f, PICKER_DISTANCE)
                 val yaw = Math.toDegrees(atan2(eye.x - x, eye.z).toDouble()).toFloat()
                 val slot = wearableHolder()
                 group.addChild(slot)

@@ -7,7 +7,7 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Color4
 import kotlinx.coroutines.awaitCancellation
 
-/** The preview shares the panel's head anchor. Its feet project onto the painted turntable. */
+/** The preview shares the panel's fixed room anchor. Its feet project onto the painted turntable. */
 @Composable
 internal fun WardrobePreview(foreground: RoomHudForeground?, figureId: String?, outfit: Set<String>) {
     var figure by remember { mutableStateOf<Entity?>(null) }
@@ -29,7 +29,7 @@ internal fun WardrobePreview(foreground: RoomHudForeground?, figureId: String?, 
             studio.addChild(lamp)
             foreground.addPreviewLight(lamp, 16f)
             previewLight = lamp
-            foreground.modalLayer.addChild(studio)
+            foreground.collectionAnchor.addChild(studio)
             foreground.sortPreview(model)
             figure = model
             awaitCancellation()

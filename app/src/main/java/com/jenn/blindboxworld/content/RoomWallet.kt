@@ -73,8 +73,8 @@ internal fun RoomWallet(coins: Int, payout: WalletPayout?, showShop: Boolean,
         Box(Modifier.size(width = 128.dp, height = 141.dp).semantics { contentDescription = "Wallet, $shown coins" }) {
             Image(painterResource(R.drawable.room_wallet), null, Modifier.align(Alignment.BottomCenter).size(128.dp, 99.dp))
             Text(shown.toString(), Modifier.align(Alignment.BottomCenter).offset(x = (-8).dp, y = (-28).dp),
-                color = Color(0xFFFFEABD), fontSize = 27.sp, fontWeight = FontWeight.Bold,
-                style = TextStyle(shadow = Shadow(Color(0xEE321A0C), Offset(0f, 2f), 3f)))
+                color = Color(0xFFFFEABD), fontSize = 27.sp, fontWeight = FontWeight.Bold, // design-style: fixed-figma-color Match the illustrated wallet and coin artwork.
+                style = TextStyle(shadow = Shadow(Color(0xEE321A0C), Offset(0f, 2f), 3f))) // design-style: fixed-figma-color Match the illustrated wallet and coin artwork.
             if (payout != null && landed < payout.amount) Canvas(Modifier.fillMaxSize()) {
                 for (index in 0 until payout.amount) {
                     val t = (time - index * COIN_SPACING_MS).toFloat() / COIN_DROP_MS
@@ -83,10 +83,10 @@ internal fun RoomWallet(coins: Int, payout: WalletPayout?, showShop: Boolean,
                     val y = size.height * (.08f + .41f * t * t)
                     val radius = size.width * .076f
                     val w = radius * (.32f + .68f * abs(cos(t * 7f)))
-                    drawOval(Color(0xFF9C5519), Offset(x - w, y - radius + 2f), Size(w * 2, radius * 2))
-                    drawOval(Brush.linearGradient(listOf(Color(0xFFFFF2AA), Color(0xFFFFCA4E), Color(0xFFD38A23)),
+                    drawOval(Color(0xFF9C5519), Offset(x - w, y - radius + 2f), Size(w * 2, radius * 2)) // design-style: fixed-figma-color Match the illustrated wallet and coin artwork.
+                    drawOval(Brush.linearGradient(listOf(Color(0xFFFFF2AA), Color(0xFFFFCA4E), Color(0xFFD38A23)), // design-style: fixed-figma-color Match the illustrated wallet and coin artwork.
                         Offset(x - w, y - radius), Offset(x + w, y + radius)), Offset(x - w, y - radius), Size(w * 2, radius * 2))
-                    drawLine(Color(0xFFC68926), Offset(x, y - radius * .54f), Offset(x, y + radius * .54f), 1.4.dp.toPx())
+                    drawLine(Color(0xFFC68926), Offset(x, y - radius * .54f), Offset(x, y + radius * .54f), 1.4.dp.toPx()) // design-style: fixed-figma-color Match the illustrated wallet and coin artwork.
                 }
             }
         }

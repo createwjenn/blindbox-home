@@ -21,11 +21,14 @@ private data class FigureFit(val hat: WearFit, val glasses: WearFit, val mustach
     }
 }
 
-// Landmarks in the textured meshes. The seated capybara includes a toilet and duck,
-// the shark's eyes sit on either side of its snout, and Chill Guy's eyes face at an angle.
+// Niu uses the same upright bind pose for the shelf and the playable rig.
+private val niuFit = FigureFit(WearFit(0f,.921f,0f,.53f), WearFit(0f,.686f,.214f,.53f),
+    WearFit(0f,.546f,.286f,.22f), WearFit(0f,.457f,.035f,.47f))
+
+// The seated capybara includes a toilet and duck, the shark's eyes sit on
+// either side of its snout, and Chill Guy's eyes face at an angle.
 private val statuettes = mapOf(
-    "niu-lai" to FigureFit(WearFit(0f,.888f,-.028f,.61f), WearFit(0f,.680f,.215f,.50f),
-        WearFit(0f,.555f,.333f,.22f), WearFit(0f,.455f,.082f,.48f)),
+    "niu-lai" to niuFit,
     "strawberlina" to FigureFit(WearFit(0f,.842f,-.025f,.61f), WearFit(0f,.552f,.190f,.435f),
         WearFit(0f,.469f,.191f,.16f), WearFit(0f,.399f,.053f,.34f)),
     "bananito" to FigureFit(WearFit(-.012f,.917f,.052f,.34f), WearFit(0f,.666f,.090f,.246f),
@@ -45,8 +48,7 @@ private val statuettes = mapOf(
 // The playable rigs are separate, T-posed assets. Their noses, shoulders and crowns
 // differ from the shelf poses, especially the capybara, which stands outside its toilet.
 private val actors = mapOf(
-    "niu-lai" to FigureFit(WearFit(0f,.885f,-.043f,.61f), WearFit(0f,.680f,.196f,.50f),
-        WearFit(0f,.556f,.325f,.22f), WearFit(0f,.457f,.095f,.48f)),
+    "niu-lai" to niuFit,
     "strawberlina" to FigureFit(WearFit(0f,.833f,.008f,.61f), WearFit(0f,.552f,.243f,.435f),
         WearFit(0f,.468f,.244f,.16f), WearFit(0f,.396f,.059f,.34f)),
     "bananito" to FigureFit(WearFit(-.012f,.917f,.055f,.34f), WearFit(0f,.666f,.109f,.246f),

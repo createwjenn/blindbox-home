@@ -48,9 +48,7 @@ internal data class StickAxes(val x: Float = 0f, val forward: Float = 0f, val tu
 
 internal class CourtyardInput : ControllerTrackingProvider.ControllerActionListener {
     val keys = NavigationKeys()
-    val actorMoving = androidx.compose.runtime.mutableStateOf(false)
     var handOrbitSide = 0
-    var cameraOrbitMoving = false
     var orbitYaw = 180f
     private val jump = java.util.concurrent.atomic.AtomicBoolean(false)
     private var aHeld = false
@@ -91,21 +89,12 @@ internal fun Entity.heading() = components[TransformComponent::class.java]?.quat
 internal fun Quat.horizontalHeading(): Float {
     val f = rotateVector(Vector3(0f, 0f, -1f))
     // Looking straight up or down leaves no horizontal forward vector. Use
-    // the tracked right axis there so the pitch limit cannot flip the view.
+    // the tracked right axis there so movement still has a heading.
     val yaw = if (f.x*f.x + f.z*f.z < .000001f) {
         val right = rotateVector(Vector3(1f, 0f, 0f))
         atan2(-right.z, right.x)
     } else atan2(-f.x, -f.z)
     return Math.toDegrees(yaw.toDouble()).toFloat()
-}
-
-/** A margin inside the headset view leaves room for the body and one movement frame.
- * Use a narrower margin to resume so tracker noise cannot chatter at the edge. */
-internal fun canRunInView(chest: Vector3, wasRunningAllowed: Boolean): Boolean {
-    val depth = -chest.z
-    val horizontal = if (wasRunningAllowed) .70f else .55f
-    val vertical = if (wasRunningAllowed) .53f else .42f
-    return depth > .5f && abs(chest.x) < depth * horizontal && abs(chest.y) < depth * vertical
 }
 
 /** The character, scenery, pickups and water share the same capture frame. */
@@ -136,8 +125,6 @@ internal suspend fun driveWorldActor(
     var footY = walker.support
     var lift = 0f
     var velocity = 0f
-    var inView = true
-    var lastMovement = 0L
     var currentMotion = ""
     var groundMotionSpeed = 0f
     try {
@@ -163,7 +150,6 @@ internal suspend fun driveWorldActor(
         var previousRate = Float.NaN
         val subscription = content.subscribe(SceneEvents.Update::class.java) { frame ->
             if (!actor.valid || !garden.valid) return@subscribe
-            val now = System.nanoTime()
             val dt = frame.deltaTime.coerceIn(0f, .05f)
             val playing = canDrive()
             val axes = if (playing) input.sample() else StickAxes()
@@ -178,12 +164,6 @@ internal suspend fun driveWorldActor(
             val strength = ((magnitude - .16f) / .84f).coerceIn(0f, 1f)
             val frameX = walker.x
             val frameZ = walker.z
-            if (figure.id == "bananito" && playing && !WorldVerification.route) {
-                inView = head?.let {
-                    val chest = garden.convertPositionTo(actor.pos() + Vector3(0f, ACTOR_HEIGHT * .5f, 0f), null)
-                    canRunInView(it.rotation.conjugate().rotateVector(chest - it.position), inView)
-                } ?: false
-            }
             if (dt > 0f && playing) {
                 if (WorldVerification.route) {
                     replay.advance(walker, dt) { index ->
@@ -195,7 +175,7 @@ internal suspend fun driveWorldActor(
                     val heading = if (head == null) -input.orbitYaw
                         else garden.convertRotationFrom(head.rotation, null).horizontalHeading()
                     val (dx, dz) = rotY(axes.x / magnitude, -axes.forward / magnitude, heading)
-                    if (inView) walker.advance(dx, dz, strength, dt, lift, onPickup)
+                    walker.advance(dx, dz, strength, dt, lift, onPickup)
                 } else {
                     destination?.advance(walker, dt, lift, onPickup)
                 }
@@ -236,8 +216,6 @@ internal suspend fun driveWorldActor(
                 }
             }
             val moving = speed > .01f
-            if (moving || lift > 0f) lastMovement = now
-            input.actorMoving.value = moving || lift > 0f || now-lastMovement < 180_000_000L
             wake.x = walker.x
             wake.z = walker.z
             wake.level = walker.waterLevel
@@ -297,13 +275,10 @@ internal suspend fun driveWorldActor(
                 Log.i("WorldControls","Strawberlina clip=$motion players=${playback.size} rate=$rate speed=$speed")
             if (playback.isNotEmpty() && !figure.alwaysSwimming) wearables?.pose(motion, motionChanged, dt, rate)
             val origin = terrain.origin
-            val valleyGait = figure.id == "niu-lai"
-            if (moving || swimming || wasAirborne || lift > 0f || previousFootY != footY || (valleyGait && motionChanged)) {
-                // In rig units, the lowest hoof in Niu Lai's Walk idle frame is
-                // .021 below the bind floor. In Run it varies from .05 to .065.
-                val soleLift = if (valleyGait && !swimming && lift == 0f)
-                    (if (moving) .06f else .021f) * ACTOR_HEIGHT / figure.actorRigHeight else 0f
-                actor.place(origin.x + walker.x * WORLD_SCALE, origin.y + footY * WORLD_SCALE + lift + bob + soleLift,
+            // Niu's clips have a floor-aligned bind pose and compensate for
+            // hoof rotation in the leg tracks. Directly follow the surveyed ground.
+            if (moving || swimming || wasAirborne || lift > 0f || previousFootY != footY) {
+                actor.place(origin.x + walker.x * WORLD_SCALE, origin.y + footY * WORLD_SCALE + lift + bob,
                     origin.z + walker.z * WORLD_SCALE, ACTOR_HEIGHT / figure.actorRigHeight, yaw = facing,
                     pitch = if (figure.alwaysSwimming) sin(swimTime * 1.8f) * 1.2f else if (moving) swimPose * 11f else 0f,
                     roll = if (figure.alwaysSwimming) sin(swimTime * 2.4f) * 1.8f else swimPose * sin(swimTime * 2.4f) * 3f)
@@ -314,9 +289,7 @@ internal suspend fun driveWorldActor(
         }
         try { awaitCancellation() } finally { subscription.cancel() }
     } finally {
-        input.cameraOrbitMoving = false
         destination?.walker = null
-        input.actorMoving.value = false
         boundary?.close()
         provider.removeControllerActionListener(input)
         provider.stop()

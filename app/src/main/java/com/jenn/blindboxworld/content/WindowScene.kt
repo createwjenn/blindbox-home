@@ -1,7 +1,8 @@
 package com.jenn.blindboxworld.content
 
 import android.content.Context
-import android.os.SystemClock
+import androidx.compose.runtime.withFrameNanos
+import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.ModelFormat
@@ -50,7 +51,15 @@ internal suspend fun animateWindows(root: Entity, currentSky: () -> LoftSky) {
         components.set(PointLightComponent(Color4(1f,.80f,.57f,1f),0f,8.5f))
     })
     val flock = add(group()).apply { enabled=false }
-    val birds = List(4) { Entity.loadSuspend("asset://atmosphere/swallow.glb").also(flock::addChild) }
+    val birds = List(4) {
+        val body = Entity.loadSuspend("asset://atmosphere/swift-body.glb").also(flock::addChild)
+        suspend fun wing(side: String): TransformComponent {
+            val wing = Entity.loadSuspend("asset://atmosphere/swift-$side.glb")
+            body.addChild(wing)
+            return requireNotNull(wing.components[TransformComponent::class.java])
+        }
+        Triple(body, wing("left"), wing("right"))
+    }
     val jet = add(Entity.loadSuspend("asset://atmosphere/airliner.glb")).apply { enabled=false }
     val shower = add(group())
     val streakMesh = MeshResource.createBox(Vector3(.026f,.026f,1.05f),0f)
@@ -60,11 +69,11 @@ internal suspend fun animateWindows(root: Entity, currentSky: () -> LoftSky) {
         shower.addChild(this)
     } }
     val precipitation = mutableMapOf<String, List<Entity>>()
-    val start = SystemClock.elapsedRealtime()
+    val start = withFrameNanos { it }
     var previous: LoftSky? = null
     var activeWeather: List<Entity> = emptyList()
     while (true) {
-        val t = (SystemClock.elapsedRealtime()-start)/1000f
+        val t = (withFrameNanos { it } - start) * 1e-9f
         val sky = currentSky()
         val night = sky.phase == SkyPhase.NIGHT
         if (previous != sky) {
@@ -108,16 +117,26 @@ internal suspend fun animateWindows(root: Entity, currentSky: () -> LoftSky) {
         val showBirds = !night && !sky.weather.overcast && flight<10f
         if (flock.enabled != showBirds) flock.enabled=showBirds
         if (showBirds) {
-            flock.place(-7.5f,3.3f+.26f*sin(flight*.7f),-10f+flight*2f)
-            birds.forEachIndexed { i,bird ->
-                val bank = sin(t*4.3f+i)
-                bird.place(-i*.38f,i*.12f+bank*.07f,-i*.45f,.48f,roll=bank*14f)
+            // Move the flock continuously and let each bird alternate beats and glides.
+            flock.components[TransformComponent::class.java]?.setPosition(
+                Vector3(-7.5f,3.15f+.22f*sin(flight*.7f),-10f+flight*2f))
+            birds.forEachIndexed { i,(body,left,right) ->
+                val wave = flight * 1.3f + i * 1.7f
+                val phase = (flight + i*.57f) % 3.8f
+                val envelope = (minOf(phase, 2.6f-phase) * 3f).coerceIn(0f,1f)
+                val beat = sin(flight * (21f+i*.7f) + i)
+                val flap = (3f + 29f*envelope) * beat
+                body.place(-i*.42f+.08f*sin(wave),i*.12f+.076f*sin(wave)+flap*.00045f,
+                    -i*.48f,.48f,yaw=3f*kotlin.math.cos(wave),roll=11f*sin(wave))
+                left.setEulerAngles(EulerAngles(0f,0f,-flap))
+                right.setEulerAngles(EulerAngles(0f,0f,flap))
             }
         }
-        val passage = (t+44f)%79f
+        val passage = (t+71f)%79f
         val showJet = !night && !sky.weather.overcast && passage<18f
         if (jet.enabled != showJet) jet.enabled=showJet
-        if (showJet) jet.place(-22.5f,7.7f+passage*.043f,19f-passage*2.15f,.73f,yaw=180f,roll=-5f)
+        if (showJet) jet.place(-22.5f,7.2f+passage*.043f,19f-passage*2.15f,.86f,
+            yaw=180f, pitch=-1.15f, roll=-4f+2f*sin(passage*.38f))
         if (shower.enabled) {
             val burst = (t+1f)%51f
             meteors.forEachIndexed { i,streak ->
@@ -127,6 +146,8 @@ internal suspend fun animateWindows(root: Entity, currentSky: () -> LoftSky) {
                 if (visible) streak.place(-17f-i,8.2f+i*.52f-2.9f*elapsed,-8f+i*2.4f+7.7f*elapsed,pitch=21f)
             }
         }
-        delay(if (showBirds || showJet || activeWeather.isNotEmpty() || (shower.enabled && (t+1f)%51f<4f)) 45L else 180L)
+        if (!showBirds && !showJet && activeWeather.isEmpty() && !(shower.enabled && (t+1f)%51f<4f)) {
+            delay(120L)
+        }
     }
 }

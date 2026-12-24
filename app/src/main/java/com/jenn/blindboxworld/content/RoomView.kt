@@ -84,7 +84,7 @@ internal fun stationView(spot: RoomSpot, machine: Boolean): LoftView =
     shortcutView(if (machine) "machine" else "stand", DecorPose(spot)) ?: doorwayView
 
 internal fun shortcutView(id: String, pose: DecorPose): LoftView? = when (id) {
-    "shop" -> stationViewingSpot(pose.at, pose.yaw, 1.85f)
+    "shop" -> stationViewingSpot(pose.at, pose.yaw, CornerShop.approachDistance)
     "machine" -> stationViewingSpot(pose.at, GACHA_YAW + pose.yaw, 2.56f)
     "stand" -> stationViewingSpot(pose.at, pose.yaw, 2.42f)
     "record-player" -> stationViewingSpot(pose.at, pose.yaw, 1.80f)
@@ -157,36 +157,6 @@ internal fun worldViewAnchor(eye: Vector3, headInRoot: Quat): WorldViewAnchor {
     val horizontal = kotlin.math.sqrt(FOLLOW_DISTANCE * FOLLOW_DISTANCE - FOCUS_DROP * FOCUS_DROP)
     val (dx, dz) = rotY(0f, -horizontal, heading)
     return WorldViewAnchor(eye + Vector3(dx, -FOCUS_DROP, dz), heading)
-}
-
-internal const val MAX_WORLD_LOOK_DOWN = 45f
-
-/** A level gaze leaves the original yaw-only frame untouched. The boom rises around
- * the actor as the player looks down. Only the part beyond either limit is removed,
- * around the current eye, so leaning, turning and roll stay under head tracking. */
-internal fun WorldViewAnchor.trackedFollow(orbitYaw: Float, focus: Vector3, eye: Vector3,
-                                           head: Quat): WorldCamera {
-    val forward = head.rotateVector(Vector3(0f, 0f, -1f))
-    val pitch = Math.toDegrees(atan2(forward.y, hypot(forward.x, forward.z)).toDouble()).toFloat()
-    val clamped = pitch.coerceIn(-MAX_WORLD_LOOK_DOWN, 0f)
-    val level = follow(orbitYaw, focus)
-    var position = level.position
-    if (clamped < 0f) {
-        // Ease the initial framing offset out toward the downward limit. At 45°
-        // the player looks directly at the character, at the original boom length.
-        val initial = kotlin.math.asin(FOCUS_DROP / FOLLOW_DISTANCE)
-        val angle = initial + (-clamped / MAX_WORLD_LOOK_DOWN) *
-            (Math.toRadians(MAX_WORLD_LOOK_DOWN.toDouble()).toFloat() - initial)
-        val rise = FOLLOW_DISTANCE * kotlin.math.sin(angle) - FOCUS_DROP
-        val closer = kotlin.math.sqrt(FOLLOW_DISTANCE * FOLLOW_DISTANCE - FOCUS_DROP * FOCUS_DROP) -
-            FOLLOW_DISTANCE * kotlin.math.cos(angle)
-        val (dx,dz) = rotY(0f, closer, heading)
-        position += Vector3(dx, -rise, dz)
-    }
-    if (pitch == clamped) return WorldCamera(level.rotation, position)
-    val yaw = EulerAngles(0f, head.horizontalHeading(), 0f).toQuat()
-    val excess = yaw * EulerAngles(pitch - clamped, 0f, 0f).toQuat() * yaw.conjugate()
-    return WorldCamera(excess * level.rotation, eye + excess.rotateVector(position - eye))
 }
 
 /** Local attachment pose on a turning, uniformly scaled character rig. */
@@ -528,22 +498,48 @@ internal suspend fun navigateInterior(
 internal const val FOCUS_DROP = .82f
 internal const val WORLD_FOCUS_HEIGHT = ACTOR_HEIGHT * .65f
 
+/** Per-round state. The headset determines the opening heading once. From then on
+ * the renderer owns head rotation and only explicit turn input may rotate the world. */
+internal class WorldFollow(private val terrain: WorldTerrain, val anchor: WorldViewAnchor) {
+    private val glide = WorldGlide()
+    private var followGround: Float? = null
+    private var clearance = 1f
+
+    fun frame(walker: WorldWalker, eye: Vector3, orbitYaw: Float, dt: Float): WorldCamera {
+        // Follow navigation support, never animation, jumping or individual stair risers.
+        val ground = terrain.origin.y + walker.support * WORLD_SCALE
+        val prior = followGround ?: ground
+        val height = if (abs(ground - prior) < .001f) ground
+            else prior + ((ground - prior) * (1f - kotlin.math.exp(-9f * dt))).coerceIn(-3f * dt, 3f * dt)
+        followGround = height
+        val focus = Vector3(terrain.origin.x + walker.x * WORLD_SCALE, height + WORLD_FOCUS_HEIGHT,
+            terrain.origin.z + walker.z * WORLD_SCALE)
+        val travel = glide.advance(Vector3(focus.x, 0f, focus.z), dt)
+        val camera = anchor.follow(orbitYaw, Vector3(travel.x, height + WORLD_FOCUS_HEIGHT, travel.z))
+        // Sweep from the actual walker to the live, leaned eye. The capture is an
+        // XZ constraint. Pulling in at a gap must never lift or lower the player.
+        val wanted = camera.rotation.conjugate().rotateVector(eye - camera.position) - focus
+        val limit = terrain.cameraFraction(walker.cellIndex, walker.x, walker.z,
+            wanted.x / WORLD_SCALE, wanted.z / WORLD_SCALE)
+        clearance = minOf(limit, clearance + dt * .85f)
+        if (clearance == 1f) return camera
+        val correction = Vector3(wanted.x, 0f, wanted.z) * (1f - clearance)
+        return camera.copy(position = camera.position + camera.rotation.rotateVector(correction))
+    }
+}
+
 /** Advance immediately after the actor in the same spatial update. */
 internal fun worldFollower(
     root: Entity, garden: Entity, actor: Entity, terrain: WorldTerrain, input: CourtyardInput,
     onFramed: () -> Unit, updateCard: (Quat) -> Unit,
 ): (HMDPose, Float, WorldWalker) -> Unit {
     val transform = checkNotNull(garden.components[TransformComponent::class.java])
-    var opening: WorldViewAnchor? = null
-    var followGround: Float? = null
-    var clearance = 1f
+    var follow: WorldFollow? = null
     var framed = false
-    var lastYaw = input.orbitYaw
     return frame@{ head, dt, walker ->
         val eyeInRoot = root.convertPositionFrom(head.position, null)
-        val tracked = root.convertRotationFrom(head.rotation, null)
-        val anchor = opening ?: worldViewAnchor(eyeInRoot, tracked)
-            .also { opening = it }
+        val rig = follow ?: WorldFollow(terrain,
+            worldViewAnchor(eyeInRoot, root.convertRotationFrom(head.rotation, null))).also { follow = it }
         val checkView = WorldVerification.view
         if (checkView != null && WorldVerification.active) {
             val view = EulerAngles(0f,checkView.yaw,0f).toQuat() * EulerAngles(checkView.pitch,0f,0f).toQuat()
@@ -553,32 +549,17 @@ internal fun worldFollower(
             transform.setPosition(eyeInRoot-orientation.rotateVector(terrain.origin+checkView.eye*WORLD_SCALE))
             return@frame
         }
-        val at = actor.pos()
-        val ground = terrain.origin.y + walker.support * WORLD_SCALE
-        // Follow the terrain, independent of the animated rig, jumps and individual stair risers.
-        val prior = followGround ?: ground
-        val height = if (abs(ground-prior) < .001f) ground
-            else prior + ((ground-prior) * (1f-kotlin.math.exp(-9f*dt))).coerceIn(-3f*dt,3f*dt)
-        followGround = height
-        val inspection = WorldVerification.focus
-        val focus = inspection ?: Vector3(at.x, height + WORLD_FOCUS_HEIGHT, at.z)
-        input.cameraOrbitMoving = input.orbitYaw != lastYaw
-        lastYaw = input.orbitYaw
-        val camera = anchor.trackedFollow(input.orbitYaw, focus, eyeInRoot, tracked)
-        // Include physical leaning in the requested eye position. Pull in before
-        // crossing a gap, then ease back out to the normal 3.2 m follow distance.
-        val wanted = camera.rotation.conjugate().rotateVector(eyeInRoot - camera.position) - focus
-        val limit = if (inspection != null) 1f else terrain.cameraFraction(walker.cellIndex,
-            walker.x, walker.z, wanted.x / WORLD_SCALE, wanted.z / WORLD_SCALE)
-        clearance = minOf(limit, clearance + dt * .85f)
-        val correction = if (clearance == 1f) Vector3.ZERO else
-            camera.rotation.rotateVector(wanted * (1f - clearance))
+        val camera = WorldVerification.focus?.let { rig.anchor.follow(input.orbitYaw, it) }
+            ?: rig.frame(walker, eyeInRoot, input.orbitYaw, dt)
         transform.setQuaternion(camera.rotation)
-        transform.setPosition(camera.position + correction)
-        val depression = atan2(wanted.y - FOCUS_DROP, hypot(wanted.x, wanted.z))
-        val faceViewer = EulerAngles(-Math.toDegrees(depression.toDouble()).toFloat(), 0f, 0f).toQuat()
-        updateCard(anchor.rotation(input.orbitYaw).conjugate() *
-            EulerAngles(0f, anchor.heading, 0f).toQuat() * faceViewer)
+        transform.setPosition(camera.position)
+
+        // Face the card toward the actual viewer, independently of where they look.
+        val toEye = camera.rotation.conjugate().rotateVector(eyeInRoot - camera.position) - actor.pos()
+        val yaw = atan2(toEye.x, toEye.z)
+        val elevation = atan2(toEye.y - WORLD_FOCUS_HEIGHT - FOCUS_DROP, hypot(toEye.x, toEye.z))
+        updateCard(EulerAngles(0f, Math.toDegrees(yaw.toDouble()).toFloat(), 0f).toQuat() *
+            EulerAngles(-Math.toDegrees(elevation.toDouble()).toFloat(), 0f, 0f).toQuat())
         if (!framed) {
             framed = true
             onFramed()

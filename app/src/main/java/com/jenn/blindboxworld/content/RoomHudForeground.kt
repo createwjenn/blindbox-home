@@ -54,46 +54,43 @@ internal fun roomHudOccluders(furnishing: RoomFurnishing, placed: Collection<Roo
  * preserves the angular size and location of both the pixels and native hit surface. */
 internal class RoomHudForeground(private val head: Entity, private val room: Entity) {
     val layer = Entity().apply { components.set(TransformComponent()); head.addChild(this) }
-    val modalLayer = Entity().apply { components.set(TransformComponent()); layer.addChild(this) }
-    private val zero = Vector3(0f,0f,0f)
+    // One stationary origin shared by the native card, its pick surface and its 3D previews.
+    val collectionAnchor = Entity().apply { components.set(TransformComponent()); room.addChild(this) }
     private var lastScale = 1f
     private var lastCheck = 0L
     private val previewLights = mutableMapOf<Entity, Float>()
-    private val modalSize = .76f
-    private val modalRise = .12f
-    private var modalDepth = 0f
+    private var previewScale = 1f
 
     private val stillness = HudStillness()
     private var motionTime = 0L
 
     /** Fade the walking controls during navigation, never just because the player looks around. */
-    fun quietHud(frame: Long, pads: Entity?, panel: Entity?,
-                 padsAllowed: Boolean,
-                 panelAllowed: Boolean, interacting: Boolean, navigating: Boolean = false) {
-        if (motionTime != 0L && frame-motionTime < 80_000_000L) return
+    fun quietHud(frame: Long, pads: Entity?, padsAllowed: Boolean, interacting: Boolean, navigating: Boolean = false) {
+        if (pads == null || (motionTime != 0L && frame-motionTime < 80_000_000L)) return
         val dt = if (motionTime == 0L) .08f else ((frame-motionTime)*1e-9f).coerceAtMost(.25f)
         motionTime = frame
         val alpha = stillness.advance(dt, navigating, interacting)
-        fun apply(entity: Entity?, allowed: Boolean, fade: Boolean) {
-            entity ?: return
-            entity.setOpacity(if (fade) alpha else 1f)
-            // Remove fully invisible hit surfaces as well as their pixels.
-            entity.enabled = allowed && (!fade || alpha > .01f)
-        }
-        apply(pads,padsAllowed,true)
-        apply(panel,panelAllowed,false)
+        pads.setOpacity(alpha)
+        pads.enabled = padsAllowed && alpha > .01f
     }
 
-    fun eyeIn(entity: Entity): Vector3 = head.convertPositionTo(zero, entity)
+    fun anchorCollection(eye: RoomSpot, source: DecorPose, distance: Float, width: Float,
+                         blockers: List<HudOccluder>) {
+        val placement = collectionPlacement(eye, source, blockers, distance, width)
+        previewScale = placement.width / width
+        val view = placement.view
+        val (dx, dz) = rotY(0f, distance * previewScale, view.heading)
+        collectionAnchor.place(view.x + dx, view.y, view.z + dz, previewScale, yaw = view.heading)
+        for ((lamp, intensity) in previewLights) if (lamp.valid) setPreviewLight(lamp, intensity)
+    }
 
-    fun fitModal(distance: Float) {
-        modalDepth = distance
-        modalLayer.place(0f,modalRise,-distance*(1f-modalSize),modalSize)
+    private fun setPreviewLight(lamp: Entity, nominal: Float) {
+        lamp.components[PointLightComponent::class.java]?.intensity = nominal * previewScale * previewScale
     }
 
     fun addPreviewLight(entity: Entity, nominal: Float) {
         previewLights[entity] = nominal
-        entity.components[PointLightComponent::class.java]?.intensity = nominal * lastScale * lastScale * modalSize * modalSize
+        setPreviewLight(entity, nominal)
     }
 
     fun removePreviewLight(entity: Entity) { previewLights.remove(entity) }
@@ -105,34 +102,18 @@ internal class RoomHudForeground(private val head: Entity, private val room: Ent
         model.getChildren().forEach(::sortPreview)
     }
 
-    fun update(frame: Long, blockers: List<HudOccluder>, pads: Entity?, panel: Entity?,
-               modal: Boolean) {
-        // Native parenting already tracks the head every frame. Only test for occlusion here.
-        if (frame - lastCheck < 24_000_000L) return
+    fun update(frame: Long, blockers: List<HudOccluder>, pads: Entity?) {
+        if (frame - lastCheck < 24_000_000L || pads?.enabled != true) return
         lastCheck = frame
-        val physical = panel?.takeIf { it.getParent() == layer || it.getParent() == modalLayer }
-            ?.components?.get(TransformComponent::class.java)
-        val eye = head.convertPositionTo(zero,room)
+        val eye = head.convertPositionTo(Vector3(0f,0f,0f), room)
+        val end = head.convertPositionTo(pads.pos(), room)
         var scale = 1f
-        fun allow(target: Vector3, radius: Float) {
-            val end = head.convertPositionTo(target,room)
-            for (bounds in blockers) {
-                val distance = bounds.entry(eye,end,radius)
-                if (distance < 1f) scale = min(scale,(distance * .92f).coerceAtLeast(.055f))
-            }
-        }
-        if (pads?.enabled == true) allow(pads.pos(), .24f)
-        if (panel?.enabled == true && physical != null) {
-            val p = physical.position
-            if (modal) allow(Vector3(p.x*modalSize,p.y*modalSize+modalRise,
-                p.z*modalSize-modalDepth*(1f-modalSize)), .83f*modalSize)
-            else allow(p, .38f)
+        for (bounds in blockers) {
+            val distance = bounds.entry(eye,end,.24f)
+            if (distance < 1f) scale = min(scale,(distance * .92f).coerceAtLeast(.055f))
         }
         if (abs(lastScale-scale) < .003f) return
         layer.components[TransformComponent::class.java]?.setScaleVector(Vector3(scale,scale,scale))
-        for ((lamp, intensity) in previewLights) if (lamp.valid) {
-            lamp.components[PointLightComponent::class.java]?.intensity = intensity * scale * scale * modalSize * modalSize
-        }
         lastScale = scale
     }
 }

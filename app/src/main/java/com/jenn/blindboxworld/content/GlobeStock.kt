@@ -26,7 +26,7 @@ internal class GlobeStock private constructor(
             val batches = mutableListOf<Batch>()
             try {
                 for ((kind, pieces) in mix.pieces.groupBy { it.kind }) {
-                    val stock = Entity.loadSuspend("asset://props/${kind.model}.glb")
+                    val stock = Entity.loadSuspend("asset://props/globe/${kind.model}.glb")
                     stock.setName("globeStock")
                     machine.addChild(stock)
                     val instances = pieces.mapIndexed { index, piece ->

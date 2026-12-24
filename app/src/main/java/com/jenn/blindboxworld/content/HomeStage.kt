@@ -993,7 +993,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
 
         var floorGuide by remember { mutableStateOf<FloorGuide?>(null) }
         var shopHit by remember { mutableStateOf<Entity?>(null) }
-        var shopSign by remember { mutableStateOf<Entity?>(null) }
         val roomSigns = remember { mutableListOf<RoomSign>() }
         var machineBalance by remember { mutableStateOf<RoomSign?>(null) }
         var bankSign by remember { mutableStateOf<RoomSign?>(null) }
@@ -1011,7 +1010,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             return true
         }
         fun openCornerShop(): Boolean {
-            if (shopArrival == null) return visitShop()
             if (card != RoomCard.SHOP_ENTRY || enteringShop || entry.active) return false
             val eyePose = hmd?.latestData?.hmdPose ?: return false
             val root = refs.root ?: return false
@@ -1278,6 +1276,15 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                             if (!WorldVerification.active || figure != "bananito") return
                             WorldVerification.view = WorldVerification.View(Vector3(.35f,-.028f,-.85f),0f,-18f)
                         }
+                        "inspect-niu" -> {
+                            if (!WorldVerification.active || figure != "niu-lai" || scene != Scene.WORLD) return
+                            val floor = terrain ?: return
+                            val yaw = floor.entryFacing(infoOf(figure)) + i.getFloatExtra("angle", 0f)
+                            val (dx, dz) = rotY(0f, .78f, yaw)
+                            WorldVerification.view = WorldVerification.View(
+                                floor.spawn + Vector3(dx, .30f, dz), yaw, -8f)
+                            if (i.getBooleanExtra("startRound", false)) round.play()
+                        }
                         "inspect-falls" -> {
                             if (!WorldVerification.active || figure != "niu-lai") return
                             WorldVerification.view = WorldVerification.View(Vector3(-16.95f,-1.65f,.18f),122f,5f)
@@ -1384,7 +1391,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             hit.tagged("decor:")?.getName()?.substringAfter(':') ?: when {
                 hit.tagged("machine") != null || hit.tagged("slot") != null || hit.tagged("crank") != null -> "machine"
                 hit.tagged("roomExitDoor") != null -> "roomExitDoor"
-                hit.tagged("shopEntranceButton") != null -> "shopEntranceButton"
                 hit.tagged("cornerShopHit") != null -> "shop"
                 else -> hit.tagged("placed:")?.getName()
             }
@@ -1528,7 +1534,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             when (val id = objectId) {
                 null -> walkOnFloor(destination)
                 "roomExitDoor" -> exitThroughDoor()
-                "shopEntranceButton" -> openCornerShop()
                 "shop" -> visitShop()
                 else -> if (id.startsWith("placed:")) selectPlaced(id.substringAfter(':')) else selectDecor(id)
             }
@@ -1543,7 +1548,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             if (roomInTransit) return@pointerInput
             detectSpatialTapGesture(context, targetedToEntity = TargetEntity.any { e ->
                 val placementSurface = listOf("placementWalls", "loftFloor", "stationFloor:").any { e.tagged(it) != null }
-                if (e.tagged("roomExitDoor") != null || e.tagged("shopEntranceButton") != null || e.tagged("cornerShopHit") != null || e.tagged("walkSurface") != null || e.tagged("worldPickup:") != null) true
+                if (e.tagged("roomExitDoor") != null || e.tagged("cornerShopHit") != null || e.tagged("walkSurface") != null || e.tagged("worldPickup:") != null) true
                 else if (placementSurface) placing != null || furnishing.carrying != null ||
                     ((e.tagged("loftFloor") != null || e.tagged("stationFloor:") != null) && canChooseDestination())
                 else listOf("box", "decor:", "placed:", "placementPreview", "coin", "slot", "crank", "machine").any { e.tagged(it) != null }
@@ -1571,7 +1576,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 if (modalOpen()) return@detectSpatialTapGesture
                 val station = hit.tagged("stationFloor:")?.getName()?.substringAfter(':')
                 when {
-                    hit.tagged("shopEntranceButton") != null -> openCornerShop()
                     hit.tagged("cornerShopHit") != null -> visitShop()
                     hit.tagged("worldPickup:") != null -> {
                         val index = hit.tagged("worldPickup:")!!.getName().substringAfter(':').toInt()
@@ -1744,9 +1748,8 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     RoomCard.MACHINE -> MachinePanel(step, coins, freeCoinReady, dailyUsed, firstCharacterPending, pendingPrize, lastPrizeMessage,
                         onCoin = ::insertCoin, onFreeCoin = ::grantFreeCoin, onCrank = ::stopCrank,
                         onOpen = ::openBox, onExchange = { payForDraw(exchange = true) })
-                    RoomCard.SHOP_ENTRY -> ActionCard {
+                    RoomCard.SHOP_ENTRY -> ActionCard(CornerShop.menuWidthDp) {
                         CardAction("Enter shop", primary = true) { openCornerShop() }
-                        CardAction("Step back", action = ::closeRoomMenu)
                     }
                     RoomCard.SHOP -> {
                         val fittingFigure = displayed ?: ownedIds.firstOrNull()
@@ -1770,7 +1773,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                         val refund = furnishing.returnAmount
                         Box(Modifier.onSizeChanged { if (it.width > 0) carryMenuAspect = it.height.toFloat()/it.width }) {
                             ActionCard(320) {
-                                Text(item.title, fontSize=20.sp, fontWeight=FontWeight.Bold, color=Cream)
+                                Text(item.title, fontSize=20.sp, fontWeight=FontWeight.Bold, color=Color.Black)
                                 val hint = when {
                                     replacementHint != null -> replacementHint.orEmpty()
                                     viewed != null -> remember(id, viewed, furnishing.saved) { furnishing.placementCue(id, viewed) }
@@ -1781,14 +1784,14 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                     options.isEmpty() -> "Rotate to find a clear spot."
                                     else -> "Preview a spot before placing."
                                 }
-                                Text(hint, fontSize=16.sp, color=Cream, maxLines=1,
+                                Text(hint, fontSize=16.sp, color=Color.Black, maxLines=1,
                                     overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 options.forEachIndexed { index, pose ->
                                     CardAction("View Option ${index + 1}", selected = pose == viewed) { viewOption(id,pose) }
                                 }
                                 if (currentSpot != null) {
                                     val rotateOnly = viewed == null && furnishing.replacement == null
-                                    CardAction(if (rotateOnly) "Confirm rotation" else "Place here", accent = true) {
+                                    CardAction(if (rotateOnly) "Confirm rotation" else "Place here", primary = true) {
                                         confirmFurniture(id,currentSpot)
                                     }
                                 }
@@ -1797,7 +1800,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                     CardAction("Put back") {
                                         if (furnishing.returnPurchase(coins) { coins = it }) closeRoomMenu()
                                     }
-                                    Text("Returns $refund coins", fontSize=15.sp, color=Cream)
+                                    Text("Returns $refund coins", fontSize=15.sp, color=Color.Black)
                                 }
                             }
                         }
@@ -1806,9 +1809,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                         ActionCard {
                             val piece = furnishing.pieces.getValue(id)
                             var confirmSale by remember(id) { mutableStateOf(false) }
-                            Text(piece.title,fontSize=21.sp,fontWeight=FontWeight.Bold,color=Cream)
+                            Text(piece.title,fontSize=21.sp,fontWeight=FontWeight.Bold,color=Color.Black)
                             if (confirmSale) {
-                                Text("Are you sure you want to sell and remove this item for ${furnishing.salePrice(piece)} coins?", color=Cream)
+                                Text("Are you sure you want to sell and remove this item for ${furnishing.salePrice(piece)} coins?", color=Color.Black)
                                 CardAction("No", primary=true) { confirmSale = false }
                                 CardAction("Yes") {
                                     if (furnishing.selected != id || !confirmSale) return@CardAction
@@ -1825,7 +1828,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                 return@ActionCard
                             }
                             if (id == "piggy-bank") Text("$coins " + if (coins == 1) "coin" else "coins",
-                                fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Gold)
+                                fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                             if (furnishing.hasRecordControls(id)) CardAction(if(recordMusic.isPlaying) "Pause music" else "Play music",primary=true) {
                                 recordMusic.toggle()
                                 furnishing.selected=null
@@ -1834,18 +1837,17 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                             if (furnishing.pieces.getValue(id).swappableArt)
                                 CardAction("Swap artwork") { furnishing.openArtSwap(id) }
                             if (furnishing.pieces.getValue(id).movable && furnishing.moved(id)) CardAction("Reset position") { resetDecor(id) }
-                            if (resetBlocked == id) Text("Clear the original spot first.", color = Cream)
+                            if (resetBlocked == id) Text("Clear the original spot first.", color = Color.Black)
                             if (furnishing.pieces.getValue(id).movable) CardAction("Move item") { furnishing.begin(id) }
                             if (furnishing.pieces.getValue(id).movable) {
                                 CardAction("Remove and sell") { confirmSale = true }
-                                Text("Sale price · ${furnishing.salePrice(furnishing.pieces.getValue(id))} coins", color = Cream)
+                                Text("Sale price · ${furnishing.salePrice(furnishing.pieces.getValue(id))} coins", color = Color.Black)
 
                             }
-                            CardAction("Step back", action = ::closeRoomMenu)
                         }
                     }
                     RoomCard.PLACING -> ActionCard {
-                        Text("Pinch the floor or a shelf, then select Place item", color = Color.White, fontSize = 19.sp)
+                        Text("Pinch the floor or a shelf, then select Place item", color = Color.Black, fontSize = 19.sp)
                         if (placementPointer.canEnableSensors) CardAction("Enable hand and eye tracking", action = placementPointer::enableSensors)
                         CardAction("Cancel", action = ::closeRoomMenu)
                     }
@@ -1854,7 +1856,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                         ActionCard {
                             if (card == RoomCard.STAND && ownedIds.isEmpty()) {
                                 Text("Your collection is empty. Draw your first character at the gumball machine.",
-                                    style = com.pico.spatial.ui.design.PicoTheme.typography.bodyMedium, color = Cream)
+                                    style = com.pico.spatial.ui.design.PicoTheme.typography.bodyMedium, color = Color.Black)
                                 CardAction("Take me there", primary = true) {
                                     furnishing.selected = null
                                     card = RoomCard.FREE
@@ -1862,7 +1864,7 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                 }
                             } else if (card == RoomCard.STAND && id == null) {
                                 Text("Choose a character from your collection to display here.",
-                                    style = com.pico.spatial.ui.design.PicoTheme.typography.bodyMedium, color = Cream)
+                                    style = com.pico.spatial.ui.design.PicoTheme.typography.bodyMedium, color = Color.Black)
                             }
                             if (id != null) {
                                 CardAction("Enter world", primary = true) { enterWorld(id) }
@@ -1872,12 +1874,20 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                     card = RoomCard.ACCESSORIES
                                 }
                             }
-                            if (ownedIds.size > 1 || (id == null && ownedIds.isNotEmpty())) CardAction("Change collectible") {
+                            fun openPicker() {
                                 pickerPage = ownedIds.indexOf(displayed).coerceAtLeast(0) / 4
                                 card = RoomCard.PICKER
                             }
-                            if (id != null) {
-                                CardAction(if (card == RoomCard.STAND) "Remove from shelf" else "Move item") { beginPlacement(id) }
+                            if (card == RoomCard.STAND && id != null) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CardAction("Remove", modifier = Modifier.weight(1f)) { beginPlacement(id) }
+                                    CardAction("Change", enabled = ownedIds.size > 1,
+                                        modifier = Modifier.weight(1f), action = ::openPicker)
+                                }
+                            } else {
+                                if (ownedIds.size > 1 || (id == null && ownedIds.isNotEmpty()))
+                                    CardAction("Change", action = ::openPicker)
+                                if (id != null) CardAction("Move item") { beginPlacement(id) }
                             }
                             if (card == RoomCard.PLACED && id != null) CardAction("Reset position") {
                                 placements = placements - id
@@ -1886,7 +1896,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                                 inspecting = null
                                 closeRoomMenu()
                             }
-                            CardAction("Step back", action = ::closeRoomMenu)
                         }
                     }
                     RoomCard.ACCESSORIES -> wardrobeId?.let { id ->
@@ -2165,15 +2174,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     shop.place(CornerShop.at.x, 0f, CornerShop.at.z, yaw=CornerShop.yaw)
                     refs.shopWindow = shop
                     entry.reached(52)
-                    RoomSign(shop, "shopEntranceButton", .56f, .133f).also { sign ->
-                        roomSigns.add(sign)
-                        shopSign = sign.entity
-                        sign.show("Enter shop") { roomButtonImage("Enter shop") }
-                        sign.entity.place(0f,.84f,.09f)
-                        sign.entity.makeTappable(Vector3(.56f,.133f,.016f),0f)
-                        sign.entity.components.set(AccessibilityComponent("Enter shop","Enter the furniture showroom").apply { isAccessibilityElement = true })
-                        content.setAccessibilityActions(sign.entity,"room.shop.enter") { onClick("Enter shop") { openCornerShop() } }
-                    }
                     shopHit = Entity().apply {
                         components.set(TransformComponent())
                         setName("cornerShopHit")
@@ -2185,7 +2185,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                         enabled = false
                     }
                     shopHit?.let { target ->
-                        target.components.set(AccessibilityComponent("Corner shop", "Approach the storefront").apply { isAccessibilityElement = true })
                         content.setAccessibilityActions(target, "room.shop") { onClick("Go to shop") { visitShop() } }
                     }
                     floorGuide = FloorGuide().also { root.addChild(it.entity) }
@@ -2769,7 +2768,6 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val pose=hmd?.latestData?.hmdPose
                     val head=pose?.position?.let { root.convertPositionFrom(it, null) }
                     shopHit?.enabled = canChooseDestination()
-                    shopSign?.enabled = shopArrival == null && !enteringShop
                     pendingDecor?.let { (id, destination) ->
                         if (roomMotion.goal != destination && roomMotion.framingTurnComplete) {
                             if (roomMotion.lastArrival?.distanceTo(destination)?.let { it < .02f } == true &&
@@ -2815,11 +2813,19 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 val foreground = roomForeground ?: return@LaunchedEffect
                 val root = refs.root ?: return@LaunchedEffect
                 val isLibrary = card == RoomCard.ACCESSORIES
-                val isLarge = isLibrary || card == RoomCard.PICKER || card == RoomCard.SHOP
-                val inRoom = card in setOf(RoomCard.WELCOME, RoomCard.MACHINE, RoomCard.STAND, RoomCard.PLACED, RoomCard.DECOR, RoomCard.SHOP_ENTRY,
-                    RoomCard.PLACING, RoomCard.CARRY, RoomCard.SHOP)
-                val surface = if (inRoom) root else if (isLarge) foreground.modalLayer else foreground.layer
-                if (card == RoomCard.WELCOME || card == RoomCard.CARRY) {
+                val collection = isLibrary || card == RoomCard.PICKER
+                val surface = if (collection) foreground.collectionAnchor else root
+                if (collection) {
+                    while (hmd != null && hmd.latestData?.hmdPose == null) withFrameNanos { }
+                    val pose = hmd?.latestData?.hmdPose ?: return@LaunchedEffect
+                    val eye = root.convertPositionFrom(pose.position, null)
+                    val source = placements[inspecting]?.let { DecorPose(it) } ?: furnishing.pose("stand")
+                    foreground.anchorCollection(RoomSpot(eye.x, eye.y, eye.z), source,
+                        if (isLibrary) LIBRARY_DISTANCE else PICKER_DISTANCE,
+                        if (isLibrary) LIBRARY_WIDTH_METERS else PICKER_WIDTH_METERS, hudOccluders)
+                }
+                val visible = card != RoomCard.FREE && card != RoomCard.HIDDEN
+                if (visible && (!visiblePanel.enabled || card == RoomCard.WELCOME || card == RoomCard.CARRY)) {
                     if (!ready.value || entry.active) return@LaunchedEffect
                     // A native panel first registered during loading must spend a frame
                     // detached before it can receive gaze or draw over the loaded room.
@@ -2827,15 +2833,13 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     visiblePanel.removeFromParent()
                     withFrameNanos { }
                     withFrameNanos { }
-                    visiblePanel.enabled = card != RoomCard.CARRY
                     surface.addChild(visiblePanel)
                 } else if (visiblePanel.getParent() != surface) {
                     visiblePanel.removeFromParent()
                     surface.addChild(visiblePanel)
                 }
-                if (isLarge && !inRoom) foreground.fitModal(if (isLibrary) LIBRARY_DISTANCE else PICKER_DISTANCE)
                 val panel = visiblePanel
-                if (card != RoomCard.CARRY) visiblePanel.enabled = card != RoomCard.HIDDEN && card != RoomCard.FREE
+                if (card != RoomCard.CARRY) visiblePanel.enabled = visible
                 visiblePanel.components[AccessibilityComponent::class.java]?.value = when (card) {
                     RoomCard.WELCOME -> "Blindbox Home introduction"
                     RoomCard.CARRY -> "Place room item"
@@ -2852,8 +2856,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 }
                 when (card) {
                     RoomCard.SHOP_ENTRY -> {
-                        val width = converter.dpToLength(320.dp, LengthUnit.Meters)
-                        panel.place(CornerShop.at.x, 1.18f, CornerShop.at.z-.19f, .72f/width, yaw = CornerShop.yaw)
+                        val width = converter.dpToLength(CornerShop.menuWidthDp.dp, LengthUnit.Meters)
+                        panel.place(CornerShop.at.x, CornerShop.menuCenterY, CornerShop.at.z-.12f,
+                            CornerShop.menuWidth / width, yaw = CornerShop.yaw)
                     }
                     RoomCard.DECOR, RoomCard.STAND, RoomCard.MACHINE, RoomCard.PLACED -> {
                         val id = when (card) {
@@ -2932,12 +2937,17 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
         // Meter decay, coin bob, crank pulse, museum turntable and proximity gating.
         if (scene == Scene.HOME) LaunchedEffect(ready.value) {
             if (!ready.value) return@LaunchedEffect
-            var t = 0f
+            val start = withFrameNanos { it }
+            var last = start
+            var nextCheck = start
             while (true) {
-                t += 0.04f
+                val now = withFrameNanos { it }
+                val dt = ((now-last)*1e-9f).coerceIn(0f,.1f)
+                last = now
+                val t = (now-start)*1e-9f
                 val pulse = 0.5f + 0.5f * sin(t * 4f)
                 if (roomNow == Room.MACHINE && stepNow == Step.BOX) {
-                    if (!refs.holding) meter.floatValue = (meter.floatValue - 0.015f).coerceAtLeast(0f)
+                    if (!refs.holding) meter.floatValue = (meter.floatValue - .375f*dt).coerceAtLeast(0f)
                     val m = meter.floatValue
                     refs.light?.setLight(LIGHT_MAX * m * m, RarityWarm)
                 }
@@ -2945,41 +2955,46 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                     val p = gLocal(COIN_SLOT, dz = .15f)
                     c.place(p.x, p.y + sin(t * 3f) * .012f, p.z, 1.6f, yaw = GACHA_YAW + t * 90f, pitch = 90f)
                 }
-                // HMD tracking is in stage space; the teleport turns and translates the entire room.
-                val head = hmd?.latestData?.hmdPose?.position
-                val spot = furnishing.spot("machine")
-                val localHead = head?.let { h -> refs.root?.let { it.convertPositionFrom(h, null) } }
-                emptyStandMark?.let { mark ->
-                    mark.enabled = displayed == null && refs.settled && room != Room.OPENING
-                    if (mark.enabled && localHead != null) {
-                        val stand = furnishing.visualSpot("stand")
-                        val yaw = Math.toDegrees(atan2(localHead.x-stand.x, localHead.z-stand.z).toDouble()).toFloat()
-                        val bob = if (reducedMotion) 0f else .014f * sin(t * 1.8f)
-                        mark.place(0f, EXHIBIT_FOOT_Y + .20f + bob, ISLAND_Z, yaw = yaw)
+                // Distance gating and the blank stand label need no per-frame scene queries.
+                if (now >= nextCheck) {
+                    nextCheck = now + 40_000_000L
+                    // HMD tracking is in stage space; the teleport turns and translates the entire room.
+                    val head = hmd?.latestData?.hmdPose?.position
+                    val spot = furnishing.spot("machine")
+                    val localHead = head?.let { h -> refs.root?.let { it.convertPositionFrom(h, null) } }
+                    emptyStandMark?.let { mark ->
+                        mark.enabled = displayed == null && refs.settled && room != Room.OPENING
+                        if (mark.enabled && localHead != null) {
+                            val stand = furnishing.visualSpot("stand")
+                            val yaw = Math.toDegrees(atan2(localHead.x-stand.x, localHead.z-stand.z).toDouble()).toFloat()
+                            val bob = if (reducedMotion) 0f else .014f * sin(t * 1.8f)
+                            mark.place(0f, EXHIBIT_FOOT_Y + .20f + bob, ISLAND_Z, yaw = yaw)
+                        }
                     }
+                    val range = if (nearMachine) 2.88f else 2.67f
+                    nearMachine = localHead != null && hypot(localHead.x-spot.x, localHead.z-spot.z) <= range
                 }
-                val range = if (nearMachine) 2.88f else 2.67f
-                nearMachine = localHead != null && hypot(localHead.x-spot.x, localHead.z-spot.z) <= range
                 if (step == Step.CRANK) {
-                    refs.crankAngle = (refs.crankAngle + .18f) % (2f * Math.PI.toFloat())
+                    refs.crankAngle = (refs.crankAngle + 4.5f*dt) % (2f * Math.PI.toFloat())
                     placeCrank()
                 }
                 refs.prizeGlow?.let {
-                    it.enabled = nearMachine && room == Room.MACHINE && step == Step.BOX
+                    val show = nearMachine && room == Room.MACHINE && step == Step.BOX
+                    if (it.enabled != show) it.enabled = show
                     if (it.enabled) it.setOpacity(.66f + .34f * pulse)
                 }
                 refs.crankGlow?.let { glow ->
-                    glow.enabled = nearMachine && room == Room.MACHINE && step == Step.CRANK
+                    val show = nearMachine && room == Room.MACHINE && step == Step.CRANK
+                    if (glow.enabled != show) glow.enabled = show
                     if (glow.enabled) glow.setOpacity(.66f + .34f*pulse)
                 }
                 if (refs.settled && (roomNow == Room.PLINTH || roomNow == Room.REVEAL || roomNow == Room.MACHINE)) refs.island?.let { f ->
-                    refs.figYaw = (refs.figYaw + 0.6f) % 360f
+                    refs.figYaw = (refs.figYaw + 15f*dt) % 360f
                     val yaw = if (refs.islandId == "ballerina-capuccina") 4.6f * sin(t * .4f) else refs.figYaw
                     val stand=furnishing.visualSpot("stand")
                     f.place(stand.x,stand.y+EXHIBIT_FOOT_Y,stand.z,BOX_SCALE,yaw=yaw)
                 }
                 if (!nearMachine && !refs.rootAtMachine && room == Room.MACHINE) room = Room.PLINTH
-                delay(40)
             }
         }
         LaunchedEffect(ready.value, caught.size, round.phase) {
@@ -3075,8 +3090,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
             val headLayer = hud ?: return@LaunchedEffect
             val frame = (if(scene == Scene.WORLD) courtyard else refs.root) ?: return@LaunchedEffect
             if (ready.value) motionVignette(headLayer, frame, moving = {
-                if (scene == Scene.WORLD) sticks.actorMoving.value || sticks.cameraOrbitMoving
-                else roomMotion.isNavigating || !roomMotion.framingTurnComplete
+                // In a world the vignette measures the moving scenery itself. A head turn,
+                // jump or short character step inside the lead needs no mask.
+                scene != Scene.WORLD && (roomMotion.isNavigating || !roomMotion.framingTurnComplete)
             }) { placementPointer.turnCue }
         }
         // The gaze marker is frame-synchronous. Coalesce the separate hover raycast
@@ -3097,10 +3113,9 @@ internal fun HomeStage(hmd: HMDTrackingProvider?, entry: EntryLoad, discovery: R
                 hmd?.latestData?.hmdPose?.let {
                     transform.setPosition(it.position)
                     transform.setQuaternion(it.rotation)
-                    if (!panelInput.held) roomForeground?.update(frame, hudOccluders, roomPads, roomPanel, modalOpen())
-                    roomForeground?.quietHud(frame, roomPads, roomPanel.takeUnless { card == RoomCard.CARRY },
+                    if (!panelInput.held) roomForeground?.update(frame, hudOccluders, roomPads)
+                    roomForeground?.quietHud(frame, roomPads,
                         padsAllowed = ready.value && canChooseDestination(),
-                        panelAllowed = card != RoomCard.FREE && card != RoomCard.HIDDEN,
                         navigating = roomMotion.isNavigating,
                         interacting = SystemClock.uptimeMillis()<hudRestoreUntil || roomMotion.input.padHeld || modalOpen() || card !in listOf(RoomCard.FREE, RoomCard.HIDDEN))
                     worldSkyEntity?.components?.get(TransformComponent::class.java)?.apply {
@@ -3199,7 +3214,7 @@ private fun MachinePanel(
     ActionCard(width = if (step == Step.COIN) 368 else 320) {
         if (step == Step.COIN) {
             if (lastPrizeMessage != null) {
-                Text(lastPrizeMessage, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Gold)
+                Text(lastPrizeMessage, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             }
             val missing = EXTRA_DRAW_COST - coins
             val headline = when {
@@ -3208,39 +3223,39 @@ private fun MachinePanel(
                 firstCharacterPending -> "Find your first character"
                 else -> "Ready to draw?"
             }
-            Text(headline, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(headline, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             val hint = when {
                 dailyUsed -> "Tomorrow’s first draw costs 1 coin."
                 firstCharacterPending -> "Just 1 coin per draw until you find one."
                 else -> "Get a character or an accessory."
             }
-            Text(hint, fontSize = 18.sp, color = Cream)
+            Text(hint, fontSize = 18.sp, color = Color.Black)
             if (dailyUsed) {
-                CardAction("Exchange $EXTRA_DRAW_COST coins", accent = true, enabled = missing <= 0, action = onExchange)
+                CardAction("Exchange $EXTRA_DRAW_COST coins", primary = true, enabled = missing <= 0, action = onExchange)
             } else {
                 if (freeCoinReady) {
-                    CardAction(if (firstCharacterPending) "Get a free coin" else "Daily free coin", accent = true, action = onFreeCoin)
+                    CardAction(if (firstCharacterPending) "Get a free coin" else "Daily free coin", primary = true, action = onFreeCoin)
                 } else {
-                    CardAction("Use 1 coin", accent = true, enabled = coins >= 1, action = onCoin)
+                    CardAction("Use 1 coin", primary = true, enabled = coins >= 1, action = onCoin)
                 }
             }
-            Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .20f)))
+            Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = .20f)))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.shop_coin), null, Modifier.size(21.dp))
-                Text("Earn coins in character worlds.", fontSize = 17.sp, color = Color(0xFFDBE5E3))
+                Text("Earn coins in character worlds.", fontSize = 17.sp, color = Color.DarkGray)
             }
         } else {
             val packageName = if (prize is DrawPrize.Figure) "blind box" else "capsule"
             when (step) {
                 Step.CRANK -> {
-                    Text("Press the highlighted crank to stop the draw", fontSize = 19.sp, color = Color.White)
+                    Text("Press the highlighted crank to stop the draw", fontSize = 19.sp, color = Color.Black)
                     CardAction("Press to stop", primary = true, action = onCrank)
                 }
                 Step.BOX -> {
-                    Text("Your $packageName is in the tray", fontSize = 19.sp, color = Color.White)
+                    Text("Your $packageName is in the tray", fontSize = 19.sp, color = Color.Black)
                     CardAction(if (prize is DrawPrize.Figure) "Open box" else "Open capsule", primary = true, action = onOpen)
                 }
-                Step.DROP -> Text("Dispensing your $packageName…", fontSize = 19.sp, color = Color.White)
+                Step.DROP -> Text("Dispensing your $packageName…", fontSize = 19.sp, color = Color.Black)
                 Step.COIN -> Unit
             }
         }

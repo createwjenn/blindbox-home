@@ -121,7 +121,7 @@ private fun StickPad(
     }, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(86.dp)) {
             val r = size.minDimension / 2f
-            drawCircle(Color(0xFF594E46), r)
+            drawCircle(Color.DarkGray, r)
             drawLine(Color.LightGray, center - Offset(r * .80f, 0f), center + Offset(r * .80f, 0f), 2f)
             if (!horizontal) drawLine(Color.LightGray, center - Offset(0f, r * .80f), center + Offset(0f, r * .80f), 2f)
             drawCircle(Gold, r * .19f, center + thumb * (r * .79f))

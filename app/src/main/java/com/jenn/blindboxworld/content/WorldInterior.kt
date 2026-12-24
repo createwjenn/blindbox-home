@@ -85,7 +85,7 @@ internal fun WorldTerrain.playableInterior(figure: String): WorldTerrain {
         }
         return false
     }
-    // This landing on Niu Lai's path has room for the chase camera on the uphill side.
+    // This landing on Niu's path has room for the chase camera on the uphill side.
     val entryTarget = if (figure == "niu-lai") cells[spawnIndex].copy(ix = -23, iz = -6) else cells[spawnIndex]
     val start = walk.indices.filter(::usableEntry).minBy { distance(walk[it], entryTarget) }
     // Leave an additional approach area around each item, measured from the new walking boundary.

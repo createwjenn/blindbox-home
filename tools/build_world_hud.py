@@ -82,7 +82,7 @@ for label in ("Walk","Jump","Turn"):
 
 for slug,item in items.items():
     draw=Drawing()
-    name=' '.join(t.capitalize() for t in slug.split('-'))
+    name='Niu' if slug=='niu-lai' else ' '.join(t.capitalize() for t in slug.split('-'))
     draw.text(name+"’s World",.105,.080,white,1.56,True)
     draw.text("Collect 30 "+item,.062,-.046,white,1.32,True)
     draw.save("welcome-"+slug)
